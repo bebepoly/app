@@ -1,0 +1,213 @@
+export const CARDS_DATA = {
+  suerte: [
+    {
+      id: 'S1',
+      deck: 'suerte',
+      title: 'Avanza hasta la Salida',
+      text: 'Ve directo a la casilla 0 y reparte 4 tragos.',
+      effect: 'MOVE_TO',
+      target: 0,
+      rewardDrinks: 4,
+    },
+    {
+      id: 'S2',
+      deck: 'suerte',
+      title: '¡Redada policial!',
+      text: 'Ve directo a la Cárcel (casilla 10) sin pasar por la Salida.',
+      effect: 'GO_TO_JAIL',
+    },
+    {
+      id: 'S3',
+      deck: 'suerte',
+      title: 'Invitas a la ronda',
+      text: 'Bebe 1 trago por cada propiedad que tengas en tu poder.',
+      effect: 'DRINK_PER_PROPERTY',
+      amount: 1,
+    },
+    {
+      id: 'S4',
+      deck: 'suerte',
+      title: 'Error del camarero a tu favor',
+      text: 'Te ponen doble copa gratis. Reparte medio vaso entre quien elijas.',
+      effect: 'DISTRIBUTE_DRINK',
+      drinkType: 'medio_vaso',
+      amount: 1,
+    },
+    {
+      id: 'S5',
+      deck: 'suerte',
+      title: 'Te saltas la cola del VIP',
+      text: 'Avanza hasta Paseo del Coma Etílico (casilla 39).',
+      effect: 'MOVE_TO',
+      target: 39,
+    },
+    {
+      id: 'S6',
+      deck: 'suerte',
+      title: 'Multa por tirar el vaso',
+      text: 'Bebes 2 tragos y se suman 2 tragos al bote del Parking.',
+      effect: 'DRINK_AND_POT',
+      drinkAmount: 2,
+      potAdd: 2,
+    },
+    {
+      id: 'S7',
+      deck: 'suerte',
+      title: 'Viaje exprés',
+      text: 'Avanza hasta la estación más cercana. Si tiene dueño, bebes el doble.',
+      effect: 'MOVE_NEAREST_STATION',
+      multiplier: 2,
+    },
+    {
+      id: 'S8',
+      deck: 'suerte',
+      title: 'Rey de la pista',
+      text: 'Elige a dos jugadores; ambos beben 2 tragos cada uno.',
+      effect: 'DISTRIBUTE_TRAGOS',
+      amount: 4,
+      splitPairs: true,
+    },
+    {
+      id: 'S9',
+      deck: 'suerte',
+      title: 'Retrocede 3 casillas',
+      text: 'Vuelve 3 casillas hacia atrás y ejecuta la casilla.',
+      effect: 'MOVE_RELATIVE',
+      steps: -3,
+    },
+    {
+      id: 'S10',
+      deck: 'suerte',
+      title: 'Te has olvidado el DNI',
+      text: 'Pierdes tu próximo turno o bebes 3 tragos para librarte.',
+      effect: 'CHOICE_SKIP_OR_DRINK',
+      drinkAmount: 3,
+    },
+    {
+      id: 'S11',
+      deck: 'suerte',
+      title: 'Patrocinio de la casa',
+      text: 'Todos los jugadores menos tú beben 1 trago.',
+      effect: 'ALL_OTHERS_DRINK',
+      amount: 1,
+    },
+    {
+      id: 'S12',
+      deck: 'suerte',
+      title: 'Sales de la Cárcel Gratis',
+      text: 'Guárdala en tu inventario para evitar la cárcel una vez.',
+      effect: 'GET_JAIL_FREE_CARD',
+    },
+  ],
+  comunidad: [
+    {
+      id: 'C1',
+      deck: 'comunidad',
+      title: 'Es tu cumpleaños',
+      text: 'Todos brindan por ti. Reparte un total de 5 tragos como quieras.',
+      effect: 'DISTRIBUTE_TRAGOS',
+      amount: 5,
+    },
+    {
+      id: 'C2',
+      deck: 'comunidad',
+      title: 'Gastos médicos por la resaca',
+      text: 'Bebes medio vaso y se suman 3 tragos al bote del Parking.',
+      effect: 'DRINK_MEDIO_VASO_AND_POT',
+      potAdd: 3,
+    },
+    {
+      id: 'C3',
+      deck: 'comunidad',
+      title: 'Hacienda te devuelve',
+      text: 'Cobras de la banca: reparte 3 tragos a un solo jugador.',
+      effect: 'DISTRIBUTE_TRAGOS',
+      amount: 3,
+      singleTarget: true,
+    },
+    {
+      id: 'C4',
+      deck: 'comunidad',
+      title: 'Te toca hacer de Uber',
+      text: 'Durante 1 ronda, cada vez que alguien beba tú bebes 1 trago (o paga 4 tragos ahora).',
+      effect: 'INFO_RULE_OR_DRINK',
+      drinkAmount: 4,
+    },
+    {
+      id: 'C5',
+      deck: 'comunidad',
+      title: 'Concurso de chupitos',
+      text: 'Manda a un jugador a beberse 1 chupito (si se niega, te cede una propiedad).',
+      effect: 'TARGET_CHUPITO_OR_PROPERTY',
+    },
+    {
+      id: 'C6',
+      deck: 'comunidad',
+      title: 'Derrama en la comunidad',
+      text: 'Bebe 2 tragos por cada Garito y 4 por cada Discoteca que tengas.',
+      effect: 'DRINK_PER_UPGRADE',
+      garito: 2,
+      discoteca: 4,
+    },
+    {
+      id: 'C7',
+      deck: 'comunidad',
+      title: 'Billete de 50€ en el suelo',
+      text: 'Elige a un jugador para que se beba medio vaso.',
+      effect: 'DISTRIBUTE_DRINK',
+      drinkType: 'medio_vaso',
+      amount: 1,
+    },
+    {
+      id: 'C8',
+      deck: 'comunidad',
+      title: 'Control de alcoholemia',
+      text: 'El jugador que menos haya bebido en la partida bebe 3 tragos.',
+      effect: 'LEAST_DRUNK_PLAYER_DRINKS',
+      amount: 3,
+    },
+    {
+      id: 'C9',
+      deck: 'comunidad',
+      title: 'Bote de propinas',
+      text: 'Suma 4 tragos al bote del Parking Gratuito.',
+      effect: 'ADD_POT',
+      potAdd: 4,
+    },
+    {
+      id: 'C10',
+      deck: 'comunidad',
+      title: 'Inspección de Sanidad',
+      text: 'Pierdes tu propiedad más barata a menos que te bebas medio vaso.',
+      effect: 'CHOICE_LOSE_PROP_OR_MEDIO_VASO',
+    },
+    {
+      id: 'C11',
+      deck: 'comunidad',
+      title: 'Brindis grupal',
+      text: 'Todos beben 1 trago. El último en apoyar el vaso bebe otro más.',
+      effect: 'ALL_DRINK',
+      amount: 1,
+    },
+    {
+      id: 'C12',
+      deck: 'comunidad',
+      title: 'Herencia del tío lejano',
+      text: 'Te llevas una propiedad libre aleatoria del tablero gratis.',
+      effect: 'CLAIM_RANDOM_FREE_PROPERTY',
+    },
+  ],
+};
+
+export function shuffleIds(cards) {
+  const ids = cards.map((c) => c.id);
+  for (let i = ids.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+  }
+  return ids;
+}
+
+export function getCardById(deck, id) {
+  return CARDS_DATA[deck].find((card) => card.id === id) || null;
+}
