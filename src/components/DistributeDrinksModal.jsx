@@ -1,49 +1,85 @@
 import { useState } from 'react';
-import { Minus, Plus, CheckCircle2, Sparkles } from 'lucide-react';
-import { formatDrink, applyIntensity } from '../utils/drinkEngine';
+import { CheckCircle2, Minus, Plus, Sparkles } from 'lucide-react';
+import { DRINK_PRESETS, PLAYER_COLORS } from '../data/boardData';
+import { applyIntensity, formatDrink } from '../utils/drinkEngine';
+import { DrinkIconByType } from './icons/DrinkIcons';
 
-export default function DistributeDrinksModal({ gameState, modal, onConfirm }) {
+function getTokenTextColor(hex) {
+  return PLAYER_COLORS.find((c) => c.hex === hex)?.textColor || '#12100B';
+}
+
+export default function DistributeDrinksModal({
+  gameState,
+  modal,
+  onConfirm,
+  titleId,
+  haptics,
+}) {
   const { players, modoIntensidad } = gameState;
-  const { title, subtitle, drinkType = 'trago', amount = 1, mode = 'free', banner } = modal;
+  const drinkPreset = gameState.drinkPreset || 'clasico';
+  const presetInfo = DRINK_PRESETS[drinkPreset] || DRINK_PRESETS.clasico;
+
+  const {
+    title,
+    subtitle,
+    drinkType = 'trago',
+    amount = 1,
+    mode = 'free',
+    banner,
+  } = modal;
 
   const [allocations, setAllocations] = useState({});
   const [selectedTargets, setSelectedTargets] = useState([]);
 
-  const unitLabel =
+  const effectiveIconType =
+    drinkType === 'chupito' && modoIntensidad === 'suave' ? 'medio_vaso' : drinkType;
+
+  const unitInfo =
     drinkType === 'medio_vaso'
-      ? '🥤 Medio vaso'
+      ? presetInfo.units.mediosVasos
       : drinkType === 'chupito'
         ? modoIntensidad === 'suave'
-          ? '🥤 Medio vaso'
-          : '🥃 Chupito'
-        : '🍺 Trago';
+          ? presetInfo.units.mediosVasos
+          : presetInfo.units.chupitos
+        : presetInfo.units.tragos;
 
   const totalAssigned = Object.values(allocations).reduce((acc, v) => acc + v, 0);
   const remaining = amount - totalAssigned;
 
   const handleAdjust = (playerId, delta) => {
-    const current = allocations[playerId] || 0;
-    const nextVal = current + delta;
-    if (nextVal < 0) return;
-    if (delta > 0 && remaining <= 0) return;
-    setAllocations({ ...allocations, [playerId]: nextVal });
+    haptics?.tap();
+    setAllocations((prev) => {
+      const assigned = Object.values(prev).reduce((acc, v) => acc + v, 0);
+      const rem = amount - assigned;
+      const current = prev[playerId] || 0;
+      const nextVal = current + delta;
+      if (nextVal < 0) return prev;
+      if (delta > 0 && rem <= 0) return prev;
+      return { ...prev, [playerId]: nextVal };
+    });
   };
 
   const handleToggleTarget = (playerId) => {
+    haptics?.tap();
     if (mode === 'single_target') {
       setSelectedTargets([playerId]);
       return;
     }
     if (mode === 'two_targets') {
-      if (selectedTargets.includes(playerId)) {
-        setSelectedTargets(selectedTargets.filter((id) => id !== playerId));
-      } else if (selectedTargets.length < 2) {
-        setSelectedTargets([...selectedTargets, playerId]);
-      }
+      setSelectedTargets((prev) => {
+        if (prev.includes(playerId)) {
+          return prev.filter((id) => id !== playerId);
+        }
+        if (prev.length < 2) {
+          return [...prev, playerId];
+        }
+        return prev;
+      });
     }
   };
 
   const handleConfirm = () => {
+    haptics?.confirm();
     if (mode === 'free') {
       if (remaining !== 0) return;
       onConfirm(allocations);
@@ -79,29 +115,42 @@ export default function DistributeDrinksModal({ gameState, modal, onConfirm }) {
           ? { tragos: 0, mediosVasos: 0, chupitos: amount }
           : { tragos: amount, mediosVasos: 0, chupitos: 0 },
       modoIntensidad
-    )
+    ),
+    drinkPreset,
+    { withEmoji: false }
+  );
+
+  const perTwoTargetLabel = formatDrink(
+    { tragos: Math.max(1, Math.floor(amount / 2)), mediosVasos: 0, chupitos: 0 },
+    drinkPreset,
+    { withEmoji: false }
   );
 
   return (
     <div className="space-y-4">
       {banner && (
-        <div className="rounded-xl bg-amber-500/15 border border-amber-400/40 px-3 py-2 text-xs font-bold text-amber-200 text-center">
+        <div className="rounded-xl bg-[#E5A93C]/15 border border-[#E5A93C]/40 px-3 py-2 text-xs font-bold text-[#E5A93C] text-center">
           {banner}
         </div>
       )}
 
       <div className="text-center space-y-1.5">
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-black uppercase tracking-wider">
-          <Sparkles className="w-3.5 h-3.5" />
-          Reparto de bebida
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#2D8A56]/15 border border-[#2D8A56]/40 text-[#2D8A56] text-xs font-bold uppercase tracking-wider">
+          <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Reparto de bebida</span>
         </div>
-        <h2 className="text-2xl font-black text-zinc-100">{title}</h2>
-        <p className="text-sm text-zinc-400">{subtitle}</p>
+        <h2
+          id={titleId}
+          className="font-display text-2xl font-extrabold text-[#F5F1E6] leading-tight"
+        >
+          {title}
+        </h2>
+        {subtitle && <p className="text-sm text-[#B5B1A4]">{subtitle}</p>}
       </div>
 
       {/* Counter bar */}
-      <div className="rounded-2xl bg-zinc-950 border border-zinc-800 px-4 py-3 flex items-center justify-between">
-        <span className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+      <div className="rounded-2xl bg-[#0D110E] border border-[rgba(236,231,218,0.14)] px-4 py-3 flex items-center justify-between gap-2">
+        <span className="text-xs font-bold uppercase tracking-wider text-[#939083]">
           {mode === 'free'
             ? 'Por repartir'
             : mode === 'two_targets'
@@ -110,14 +159,23 @@ export default function DistributeDrinksModal({ gameState, modal, onConfirm }) {
         </span>
         {mode === 'free' ? (
           <span
-            className={`text-lg font-black ${
-              remaining === 0 ? 'text-emerald-400' : 'text-amber-400'
+            className={`font-display text-base font-extrabold flex items-center gap-1.5 tabular-nums ${
+              remaining === 0 ? 'text-[#2D8A56]' : 'text-[#E5A93C]'
             }`}
           >
-            {remaining === 0 ? '¡Listo!' : `${remaining} × ${unitLabel}`}
+            {remaining === 0 ? (
+              'Listo para repartir'
+            ) : (
+              <>
+                <DrinkIconByType type={effectiveIconType} className="w-4 h-4" />
+                <span>
+                  {remaining} {remaining === 1 ? unitInfo.singular : unitInfo.plural}
+                </span>
+              </>
+            )}
           </span>
         ) : (
-          <span className="text-sm font-black text-amber-300">
+          <span className="text-sm font-extrabold text-[#E5A93C] tabular-nums">
             {mode === 'two_targets'
               ? `${selectedTargets.length}/2 elegidos`
               : previewDrinkLabel}
@@ -126,7 +184,7 @@ export default function DistributeDrinksModal({ gameState, modal, onConfirm }) {
       </div>
 
       {/* Player Selector List */}
-      <div className="space-y-2 max-h-[46dvh] overflow-y-auto pr-1">
+      <div className="space-y-2 max-h-[44dvh] overflow-y-auto pr-1">
         {players.map((p) => {
           const isSelf = p.id === modal.sourcePlayerId;
 
@@ -137,18 +195,23 @@ export default function DistributeDrinksModal({ gameState, modal, onConfirm }) {
                 key={p.id}
                 className={`rounded-2xl p-3 border flex items-center justify-between gap-2 transition ${
                   count > 0
-                    ? 'bg-amber-500/10 border-amber-400/50'
-                    : 'bg-zinc-950/80 border-zinc-800'
+                    ? 'bg-[#1E2621] border-[#E5A93C]/65'
+                    : 'bg-[#0D110E] border-[rgba(236,231,218,0.10)]'
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span
-                    className="w-4 h-4 rounded-full shrink-0"
-                    style={{ backgroundColor: p.colorFicha }}
-                  />
-                  <span className="font-bold text-sm text-zinc-100 truncate">
+                    className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-xs font-extrabold shrink-0"
+                    style={{
+                      backgroundColor: p.colorFicha,
+                      color: getTokenTextColor(p.colorFicha),
+                    }}
+                  >
+                    {p.nombre.slice(0, 2).toUpperCase()}
+                  </span>
+                  <span className="font-bold text-sm text-[#F5F1E6] truncate">
                     {p.nombre}
-                    {isSelf && <span className="text-xs text-zinc-500 ml-1">(tú)</span>}
+                    {isSelf && <span className="text-xs text-[#939083] ml-1">(tú)</span>}
                   </span>
                 </div>
 
@@ -157,18 +220,22 @@ export default function DistributeDrinksModal({ gameState, modal, onConfirm }) {
                     type="button"
                     disabled={count <= 0}
                     onClick={() => handleAdjust(p.id, -1)}
-                    className="w-11 h-11 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-100 flex items-center justify-center active:scale-90 transition cursor-pointer"
+                    aria-label={`Quitar a ${p.nombre}`}
+                    className="min-h-[44px] min-w-[44px] w-11 h-11 rounded-xl bg-[#1E2621] hover:bg-[#27312B] disabled:opacity-30 disabled:pointer-events-none border border-[rgba(236,231,218,0.14)] text-[#F5F1E6] flex items-center justify-center transition cursor-pointer"
                   >
-                    <Minus className="w-5 h-5" />
+                    <Minus className="w-4 h-4" aria-hidden="true" />
                   </button>
-                  <span className="w-8 text-center font-black text-xl text-amber-300">{count}</span>
+                  <span className="w-7 text-center font-display font-extrabold text-xl text-[#E5A93C] tabular-nums">
+                    {count}
+                  </span>
                   <button
                     type="button"
                     disabled={remaining <= 0}
                     onClick={() => handleAdjust(p.id, 1)}
-                    className="w-11 h-11 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-30 text-zinc-950 flex items-center justify-center active:scale-90 transition cursor-pointer"
+                    aria-label={`Asignar a ${p.nombre}`}
+                    className="min-h-[44px] min-w-[44px] w-11 h-11 rounded-xl bg-[#E5A93C] hover:bg-[#eab555] disabled:opacity-30 disabled:pointer-events-none text-[#12100B] flex items-center justify-center transition cursor-pointer"
                   >
-                    <Plus className="w-5 h-5" />
+                    <Plus className="w-4 h-4" aria-hidden="true" />
                   </button>
                 </div>
               </div>
@@ -180,31 +247,39 @@ export default function DistributeDrinksModal({ gameState, modal, onConfirm }) {
             <button
               key={p.id}
               type="button"
+              aria-pressed={isPicked}
               onClick={() => handleToggleTarget(p.id)}
-              className={`w-full rounded-2xl p-3.5 border-2 flex items-center justify-between gap-3 transition active:scale-[0.98] cursor-pointer ${
+              className={`w-full min-h-[52px] rounded-2xl p-3 border-2 flex items-center justify-between gap-3 transition cursor-pointer ${
                 isPicked
-                  ? 'bg-amber-500/15 border-amber-400 text-zinc-100'
-                  : 'bg-zinc-950/80 border-zinc-800 text-zinc-300 hover:border-zinc-600'
+                  ? 'bg-[#1E2621] border-[#E5A93C] text-[#F5F1E6]'
+                  : 'bg-[#0D110E] border-[rgba(236,231,218,0.12)] text-[#B5B1A4] hover:border-[rgba(236,231,218,0.25)]'
               }`}
             >
               <div className="flex items-center gap-3 min-w-0">
                 <span
-                  className="w-4 h-4 rounded-full shrink-0"
-                  style={{ backgroundColor: p.colorFicha }}
-                />
-                <span className="font-bold text-base truncate">
+                  className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-xs font-extrabold shrink-0"
+                  style={{
+                    backgroundColor: p.colorFicha,
+                    color: getTokenTextColor(p.colorFicha),
+                  }}
+                >
+                  {p.nombre.slice(0, 2).toUpperCase()}
+                </span>
+                <span className="font-bold text-base truncate text-[#F5F1E6]">
                   {p.nombre}
-                  {isSelf && <span className="text-xs text-zinc-500 ml-1">(tú)</span>}
+                  {isSelf && <span className="text-xs text-[#939083] ml-1">(tú)</span>}
                 </span>
               </div>
               <span
-                className={`text-xs font-black px-2.5 py-1 rounded-lg ${
-                  isPicked ? 'bg-amber-400 text-zinc-950' : 'bg-zinc-800 text-zinc-400'
+                className={`text-xs font-bold px-2.5 py-1 rounded-lg tabular-nums shrink-0 ${
+                  isPicked
+                    ? 'bg-[#E5A93C] text-[#12100B]'
+                    : 'bg-[#1E2621] text-[#B5B1A4]'
                 }`}
               >
                 {isPicked
                   ? mode === 'two_targets'
-                    ? `🍺 ${Math.floor(amount / 2)} tragos`
+                    ? perTwoTargetLabel
                     : 'Elegido'
                   : 'Elegir'}
               </span>
@@ -217,10 +292,10 @@ export default function DistributeDrinksModal({ gameState, modal, onConfirm }) {
         type="button"
         disabled={!isReady}
         onClick={handleConfirm}
-        className="w-full py-4 px-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 font-black text-base flex items-center justify-center gap-2 transition active:scale-[0.98] cursor-pointer disabled:cursor-not-allowed"
+        className="w-full min-h-[48px] py-3.5 px-5 rounded-2xl bg-[#2D8A56] hover:bg-[#349b62] disabled:bg-[#1E2621] disabled:text-[#939083] text-[#F5F1E6] font-display font-extrabold text-base flex items-center justify-center gap-2 transition cursor-pointer disabled:cursor-not-allowed"
       >
-        <CheckCircle2 className="w-5 h-5" />
-        CONFIRMAR REPARTO
+        <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
+        <span>Repartir</span>
       </button>
     </div>
   );
