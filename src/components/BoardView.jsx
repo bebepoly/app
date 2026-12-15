@@ -1,11 +1,14 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
+  ArrowUpCircle,
+  CheckCircle2,
   CircleParking,
   Crosshair,
   Disc3,
   Flag,
   Grid2X2,
   List,
+  Lock,
   Package,
   Receipt,
   ShieldAlert,
@@ -24,7 +27,7 @@ import {
   getGroupTileIds,
 } from '../data/boardData';
 import { formatDrink, formatTileDrink } from '../utils/drinkEngine';
-import { calculateTileRent } from '../utils/gameEngine';
+import { calculateTileRent, getUpgradeEligibility } from '../utils/gameEngine';
 import ModalShell from './ModalShell';
 import { BrandEmblem, JailBarsIcon, PotIcon } from './icons/DrinkIcons';
 
@@ -79,11 +82,13 @@ export default function BoardView({
   gameState,
   viewMode: controlledViewMode,
   onViewModeChange,
+  onUpgradeProperty,
   haptics,
 }) {
   const [internalViewMode, setInternalViewMode] = useState('grid');
   const [listFilter, setListFilter] = useState('all'); // 'all' | 'free' | 'mine' | 'one_away'
   const [inspectedTileId, setInspectedTileId] = useState(null);
+  const [upgradeFeedback, setUpgradeFeedback] = useState(null); // { tileId, levelName }
   const [pendingScrollToMine, setPendingScrollToMine] = useState(false);
 
   const myTileRef = useRef(null);
@@ -182,6 +187,37 @@ export default function BoardView({
   const inspectedOwner = inspectedProp?.ownerId
     ? playersById.get(inspectedProp.ownerId) || null
     : null;
+  const inspectedEligibility =
+    inspectedTileId !== null
+      ? getUpgradeEligibility(gameState, currentPlayer.id, inspectedTileId)
+      : null;
+
+  const upgradableCount = useMemo(
+    () =>
+      (currentPlayer.propiedades || []).filter(
+        (propId) => getUpgradeEligibility(gameState, currentPlayer.id, propId).canUpgrade
+      ).length,
+    [gameState, currentPlayer]
+  );
+
+  const handleOpenInspector = (tileId) => {
+    haptics?.tap();
+    setInspectedTileId(tileId);
+    setUpgradeFeedback(null);
+  };
+
+  const handleCloseInspector = () => {
+    setInspectedTileId(null);
+    setUpgradeFeedback(null);
+  };
+
+  const handleUpgrade = () => {
+    if (!inspectedTile || !inspectedEligibility?.canUpgrade || !onUpgradeProperty) return;
+    const targetName = UPGRADE_NAMES[inspectedEligibility.nextLevel];
+    haptics?.confirm();
+    onUpgradeProperty(inspectedTile.id);
+    setUpgradeFeedback({ tileId: inspectedTile.id, levelName: targetName });
+  };
 
   const filterChips = [
     { id: 'all', label: 'Todas' },
@@ -195,7 +231,9 @@ export default function BoardView({
       {/* Mode switcher */}
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-medium text-[#B5B1A4]">
-          Toca una casilla para ver su escritura
+          {upgradableCount > 0
+            ? `Tienes ${formatPlural(upgradableCount, 'calle mejorable', 'calles mejorables')}: tócala para edificar`
+            : 'Toca una casilla para ver su escritura o mejorar tus calles'}
         </p>
         <div className="inline-flex rounded-xl bg-[#151B17] border border-[rgba(236,231,218,0.12)] p-1 gap-1 shrink-0">
           <button
@@ -272,10 +310,7 @@ export default function BoardView({
                 <button
                   key={tile.id}
                   type="button"
-                  onClick={() => {
-                    haptics?.tap();
-                    setInspectedTileId(tile.id);
-                  }}
+                  onClick={() => handleOpenInspector(tile.id)}
                   style={{ gridRowStart: row, gridColumnStart: col }}
                   className={`relative bg-[#151B17] hover:bg-[#27312B] rounded-[3px] overflow-hidden flex flex-col justify-between text-left transition cursor-pointer ${
                     isCurrentPos ? 'ring-2 ring-[#E5A93C] z-10' : ''
@@ -392,6 +427,9 @@ export default function BoardView({
                 const owner = propState?.ownerId ? playersById.get(propState.ownerId) : null;
                 const playersHere = playersByTile.get(tile.id) || [];
                 const isCurrentPos = currentPlayer.posicion === tile.id;
+                const canUpgradeTile =
+                  owner?.id === currentPlayer.id &&
+                  getUpgradeEligibility(gameState, currentPlayer.id, tile.id).canUpgrade;
 
                 let subtitleText = tile.actionText || '';
                 if (propState && !owner && tile.buyCost) {
@@ -427,10 +465,7 @@ export default function BoardView({
                     key={tile.id}
                     ref={isCurrentPos ? myTileRef : undefined}
                     type="button"
-                    onClick={() => {
-                      haptics?.tap();
-                      setInspectedTileId(tile.id);
-                    }}
+                    onClick={() => handleOpenInspector(tile.id)}
                     className={`content-auto w-full min-h-[60px] rounded-2xl p-3 border text-left flex items-center justify-between gap-3 transition cursor-pointer ${
                       isCurrentPos
                         ? 'bg-[#1E2621] border-[#E5A93C]'
@@ -478,23 +513,31 @@ export default function BoardView({
                       </div>
                     </div>
 
-                    {playersHere.length > 0 && (
-                      <div className="flex items-center -space-x-1 shrink-0">
-                        {playersHere.map((p) => (
-                          <span
-                            key={p.id}
-                            className="w-6 h-6 rounded-lg border-2 border-[#0D110E] flex items-center justify-center text-[10px] font-extrabold"
-                            style={{
-                              backgroundColor: p.colorFicha,
-                              color: getTokenTextColor(p.colorFicha),
-                            }}
-                            title={p.nombre}
-                          >
-                            {p.nombre.slice(0, 1).toUpperCase()}
-                          </span>
-                        ))}
-                      </div>
-                    )}
+                    <div className="flex items-center gap-2 shrink-0">
+                      {canUpgradeTile && (
+                        <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#E5A93C]/15 border border-[#E5A93C]/40 text-[#E5A93C] text-[10px] font-bold">
+                          <ArrowUpCircle className="w-3 h-3" aria-hidden="true" />
+                          Mejorable
+                        </span>
+                      )}
+                      {playersHere.length > 0 && (
+                        <div className="flex items-center -space-x-1">
+                          {playersHere.map((p) => (
+                            <span
+                              key={p.id}
+                              className="w-6 h-6 rounded-lg border-2 border-[#0D110E] flex items-center justify-center text-[10px] font-extrabold"
+                              style={{
+                                backgroundColor: p.colorFicha,
+                                color: getTokenTextColor(p.colorFicha),
+                              }}
+                              title={p.nombre}
+                            >
+                              {p.nombre.slice(0, 1).toUpperCase()}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </button>
                 );
               })}
@@ -506,7 +549,7 @@ export default function BoardView({
       {/* Tile Inspector Modal (Monopoly Deed Card) */}
       <ModalShell
         isOpen={Boolean(inspectedTile)}
-        onClose={() => setInspectedTileId(null)}
+        onClose={handleCloseInspector}
         titleId={inspectorTitleId}
         dismissible
         maxWidthClass="max-w-sm"
@@ -535,7 +578,7 @@ export default function BoardView({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setInspectedTileId(null)}
+                  onClick={handleCloseInspector}
                   aria-label="Cerrar escritura"
                   className="min-h-[44px] min-w-[44px] rounded-xl bg-[#1E2621] hover:bg-[#27312B] text-[#B5B1A4] hover:text-[#F5F1E6] flex items-center justify-center shrink-0 cursor-pointer"
                 >
@@ -666,6 +709,95 @@ export default function BoardView({
                     </div>
                   )}
                 </div>
+              )}
+
+              {/* Upgrade confirmation toast inside inspector */}
+              {upgradeFeedback && upgradeFeedback.tileId === inspectedTile.id && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="rounded-xl bg-[#2D8A56]/15 border border-[#2D8A56]/45 px-3.5 py-2.5 text-xs font-bold text-[#F5F1E6] flex items-center justify-center gap-2"
+                >
+                  <CheckCircle2 className="w-4 h-4 text-[#2D8A56] shrink-0" aria-hidden="true" />
+                  <span>¡Edificado a {upgradeFeedback.levelName}!</span>
+                </div>
+              )}
+
+              {/* Direct Upgrade Controls during active player's turn */}
+              {inspectedTile.type === 'calle' && inspectedOwner && (
+                <>
+                  {inspectedOwner.id === currentPlayer.id &&
+                    inspectedEligibility?.canUpgrade &&
+                    onUpgradeProperty && (
+                      <div className="rounded-2xl bg-[#1E2621] border border-[#E5A93C]/45 p-3.5 space-y-3">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-bold text-[#E5A93C]">
+                            Edificar {UPGRADE_NAMES[inspectedEligibility.nextLevel]}
+                          </span>
+                          <span className="font-bold text-[#F5F1E6] tabular-nums">
+                            {formatDrink(inspectedEligibility.drink, drinkPreset, {
+                              withEmoji: false,
+                            })}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#B5B1A4]">
+                          Nuevo alquiler:{' '}
+                          <strong className="text-[#F5F1E6] tabular-nums">
+                            {formatTileDrink(
+                              inspectedTile.rent[inspectedEligibility.nextLevel],
+                              intensity,
+                              drinkPreset,
+                              { isRentOrCard: true, withEmoji: false }
+                            )}
+                          </strong>
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleUpgrade}
+                          className="w-full min-h-[48px] py-3 px-4 rounded-xl bg-[#E5A93C] hover:bg-[#ebb655] active:scale-[0.98] text-[#12100B] font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer"
+                        >
+                          <ArrowUpCircle className="w-5 h-5" aria-hidden="true" />
+                          <span>
+                            Beber y mejorar a {UPGRADE_NAMES[inspectedEligibility.nextLevel]}
+                          </span>
+                        </button>
+                      </div>
+                    )}
+
+                  {inspectedOwner.id === currentPlayer.id &&
+                    inspectedEligibility?.reason === 'requires_monopoly' && (
+                      <div className="rounded-2xl bg-[#0D110E] border border-[#E5A93C]/40 p-3.5 flex items-start gap-2.5 text-xs text-[#B5B1A4] leading-relaxed">
+                        <Lock className="w-4 h-4 text-[#E5A93C] shrink-0 mt-0.5" aria-hidden="true" />
+                        <span>
+                          <strong className="text-[#F5F1E6]">Modo Coma Etílico:</strong> necesitas
+                          tener las{' '}
+                          <strong className="text-[#F5F1E6]">
+                            {inspectedEligibility.totalInGroup} calles
+                          </strong>{' '}
+                          del grupo{' '}
+                          <strong className="text-[#F5F1E6]">
+                            {inspectedEligibility.groupLabel}
+                          </strong>{' '}
+                          (tienes {inspectedEligibility.ownedInGroup}/
+                          {inspectedEligibility.totalInGroup}) para edificar Garitos o Discotecas.
+                        </span>
+                      </div>
+                    )}
+
+                  {inspectedOwner.id === currentPlayer.id &&
+                    inspectedEligibility?.reason === 'max_level' && (
+                      <div className="rounded-xl bg-[#2D8A56]/12 border border-[#2D8A56]/35 px-3 py-2 text-center text-xs font-bold text-[#F5F1E6]">
+                        Discoteca al nivel máximo
+                      </div>
+                    )}
+
+                  {inspectedOwner.id !== currentPlayer.id && (inspectedProp?.level || 0) < 2 && (
+                    <p className="text-xs text-center text-[#939083]">
+                      Solo <strong className="text-[#F5F1E6]">{inspectedOwner.nombre}</strong> puede
+                      mejorar esta calle durante su turno.
+                    </p>
+                  )}
+                </>
               )}
             </div>
           </div>

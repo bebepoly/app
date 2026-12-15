@@ -17,6 +17,7 @@ import {
   drawCard,
   finishGameByAbandon,
   finishGameManually,
+  getUpgradeEligibility,
   loadDeletedBackup,
   loadGameState,
   payBailBeforeRoll,
@@ -26,6 +27,7 @@ import {
   saveGameState,
   sendPlayerToJail,
   submitPhysicalDiceRoll,
+  upgradePropertyManually,
   useJailFreeCardBeforeRoll,
 } from '../gameEngine.js';
 
@@ -354,6 +356,80 @@ describe('gameEngine', () => {
       const jailed = submitPhysicalDiceRoll(doublesState, 4, true);
       expect(jailed.modalQueue[0].title).toContain('3.er');
       expect(jailed.modalQueue[0].id).toBeTruthy();
+    });
+  });
+
+  describe('manual upgrades & Coma Etílico monopoly building rule', () => {
+    function giveProps(state, playerIndex, tileIds) {
+      const playerId = state.players[playerIndex].id;
+      const nextProps = { ...state.propertyStates };
+      for (const id of tileIds) {
+        nextProps[id] = { ownerId: playerId, level: 0 };
+      }
+      const nextPlayers = state.players.map((p, i) =>
+        i === playerIndex ? { ...p, propiedades: [...new Set([...p.propiedades, ...tileIds])] } : p
+      );
+      return { ...state, propertyStates: nextProps, players: nextPlayers };
+    }
+
+    it('allows active player to upgrade own street manually without landing or ending turn', () => {
+      let state = createNewGame(makePlayers(2), 'normal', { mode: 'rondas', maxRounds: 10 });
+      state = giveProps(state, 0, [1]);
+
+      const afterGarito = upgradePropertyManually(state, 1);
+      expect(afterGarito.propertyStates[1].level).toBe(1);
+      expect(afterGarito.currentPlayerIndex).toBe(0);
+      expect(afterGarito.turnCount).toBe(1);
+      expect(afterGarito.players[0].estadisticas.tragos).toBe(1);
+
+      const afterDiscoteca = upgradePropertyManually(afterGarito, 1);
+      expect(afterDiscoteca.propertyStates[1].level).toBe(2);
+      expect(afterDiscoteca.currentPlayerIndex).toBe(0);
+      expect(afterDiscoteca.players[0].estadisticas.tragos).toBe(2);
+
+      // Already max level -> no-op
+      expect(upgradePropertyManually(afterDiscoteca, 1)).toBe(afterDiscoteca);
+
+      // Cannot upgrade another player's street
+      const withOtherProp = giveProps(state, 1, [3]);
+      expect(upgradePropertyManually(withOtherProp, 3)).toBe(withOtherProp);
+    });
+
+    it('requires full color group monopoly (2 or 3 streets) to build in Coma Etílico mode', () => {
+      let state = createNewGame(makePlayers(2), 'normal', { mode: 'infinita' });
+      state = giveProps(state, 0, [1]); // 1/2 brown
+      const p1Id = state.players[0].id;
+
+      // Blocked manually and on landing with 1/2
+      const brownPartial = getUpgradeEligibility(state, p1Id, 1);
+      expect(brownPartial.canUpgrade).toBe(false);
+      expect(brownPartial.reason).toBe('requires_monopoly');
+      expect(brownPartial.ownedInGroup).toBe(1);
+      expect(brownPartial.totalInGroup).toBe(2);
+      expect(upgradePropertyManually(state, 1)).toBe(state);
+
+      const landingBlocked = buildTileModal(state, 1, 4);
+      expect(landingBlocked.modals[0].kind).toBe('info');
+      expect(landingBlocked.modals[0].description).toContain('Coma Etílico');
+
+      // Allowed once 2/2 brown owned
+      state = giveProps(state, 0, [3]);
+      expect(getUpgradeEligibility(state, p1Id, 1).canUpgrade).toBe(true);
+      expect(buildTileModal(state, 1, 4).modals[0].kind).toBe('upgrade');
+      state = upgradePropertyManually(state, 1);
+      expect(state.propertyStates[1].level).toBe(1);
+
+      // 3-street group (celeste: 6, 8, 9)
+      state = giveProps(state, 0, [6, 8]);
+      const celestePartial = getUpgradeEligibility(state, p1Id, 6);
+      expect(celestePartial.canUpgrade).toBe(false);
+      expect(celestePartial.ownedInGroup).toBe(2);
+      expect(celestePartial.totalInGroup).toBe(3);
+
+      state = giveProps(state, 0, [9]);
+      expect(getUpgradeEligibility(state, p1Id, 6).canUpgrade).toBe(true);
+      state = upgradePropertyManually(state, 6);
+      expect(state.propertyStates[6].level).toBe(1);
     });
   });
 });

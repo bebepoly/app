@@ -41,6 +41,7 @@ import {
   saveDeletedBackup,
   saveGameState,
   submitPhysicalDiceRoll,
+  upgradePropertyManually,
   useJailFreeCardBeforeRoll,
 } from './utils/gameEngine';
 import { useHaptics } from './hooks/useHaptics';
@@ -581,6 +582,10 @@ export default function App() {
               gameState={gameState}
               viewMode={boardViewMode}
               onViewModeChange={setBoardViewMode}
+              haptics={haptics}
+              onUpgradeProperty={(tileId) =>
+                commitGameState((prev) => upgradePropertyManually(prev, tileId))
+              }
             />
           </Suspense>
         )}

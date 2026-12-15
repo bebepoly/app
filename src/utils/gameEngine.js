@@ -1,6 +1,7 @@
 import {
   BOARD_TILES,
   BUYABLE_TYPES,
+  COLOR_GROUP_LABELS,
   STATION_IDS,
   UTILITY_IDS,
   getGroupTileIds,
@@ -266,6 +267,63 @@ export function hasMonopoly(propertyStates, ownerId, group) {
   return groupIds.length > 0 && groupIds.every((id) => propertyStates[id]?.ownerId === ownerId);
 }
 
+/**
+ * Checks whether a player can build/upgrade a street (Base -> Garito -> Discoteca).
+ * In "Coma Etílico" (`endMode === 'infinita'`), owning all 2 or 3 streets of the color group is required.
+ */
+export function getUpgradeEligibility(state, playerId, tileId) {
+  const tile = BOARD_TILES[tileId];
+  const propState = state?.propertyStates?.[tileId];
+
+  if (!tile || tile.type !== 'calle') {
+    return { canUpgrade: false, reason: 'not_street' };
+  }
+  if (!propState || propState.ownerId !== playerId) {
+    return { canUpgrade: false, reason: 'not_owner' };
+  }
+
+  const currentLevel = propState.level || 0;
+  if (currentLevel >= 2) {
+    return { canUpgrade: false, reason: 'max_level', currentLevel };
+  }
+
+  const groupIds = getGroupTileIds(tile.group);
+  const ownedInGroup = groupIds.filter(
+    (id) => state.propertyStates?.[id]?.ownerId === playerId
+  ).length;
+  const totalInGroup = groupIds.length;
+  const groupLabel = COLOR_GROUP_LABELS[tile.group] || tile.group;
+  const requiresMonopoly = state.endMode === 'infinita';
+  const monopoly = totalInGroup > 0 && ownedInGroup === totalInGroup;
+
+  if (requiresMonopoly && !monopoly) {
+    return {
+      canUpgrade: false,
+      reason: 'requires_monopoly',
+      currentLevel,
+      nextLevel: currentLevel + 1,
+      ownedInGroup,
+      totalInGroup,
+      groupLabel,
+    };
+  }
+
+  const drink = applyIntensity(toDrinkAmount(tile.upgradeCost), state.modoIntensidad, {
+    isRentOrCard: false,
+  });
+
+  return {
+    canUpgrade: true,
+    reason: null,
+    currentLevel,
+    nextLevel: currentLevel + 1,
+    drink,
+    ownedInGroup,
+    totalInGroup,
+    groupLabel,
+  };
+}
+
 export function calculateTileRent(state, tile, rollValue = 7, extraMultiplier = 1) {
   const propState = state.propertyStates[tile.id];
   if (!propState || !propState.ownerId) {
@@ -527,23 +585,38 @@ export function buildTileModal(state, tileId, rollValue, extraMultiplier = 1, ba
   }
 
   if (owner.id === currentPlayer.id) {
-    if (tile.type === 'calle' && propState.level < 2) {
-      const upgradeDrink = applyIntensity(toDrinkAmount(tile.upgradeCost), state.modoIntensidad, {
-        isRentOrCard: false,
-      });
-      return {
-        state,
-        modals: [
-          withModalId({
-            kind: 'upgrade',
-            tileId,
-            currentLevel: propState.level,
-            nextLevel: propState.level + 1,
-            drink: upgradeDrink,
-            banner,
-          }),
-        ],
-      };
+    if (tile.type === 'calle') {
+      const eligibility = getUpgradeEligibility(state, currentPlayer.id, tileId);
+      if (eligibility.canUpgrade) {
+        return {
+          state,
+          modals: [
+            withModalId({
+              kind: 'upgrade',
+              tileId,
+              currentLevel: eligibility.currentLevel,
+              nextLevel: eligibility.nextLevel,
+              drink: eligibility.drink,
+              banner,
+            }),
+          ],
+        };
+      }
+      if (eligibility.reason === 'requires_monopoly') {
+        return {
+          state,
+          modals: [
+            withModalId({
+              kind: 'info',
+              tileId,
+              title: tile.name,
+              description: `Esta calle ya es tuya, pero en modo Coma Etílico necesitas las ${eligibility.totalInGroup} calles del grupo ${eligibility.groupLabel} (${eligibility.ownedInGroup}/${eligibility.totalInGroup}) para edificar Garitos o Discotecas.`,
+              accent: 'amber',
+              banner,
+            }),
+          ],
+        };
+      }
     }
     return {
       state,
@@ -1005,24 +1078,63 @@ export function resolveUpgradeProperty(state, tileId, nextLevel, drink, accept) 
   let next = state;
 
   if (accept) {
-    next = recordPlayerDrink(next, player.id, drink);
-    next = {
-      ...next,
-      propertyStates: {
-        ...next.propertyStates,
-        [tileId]: { ...next.propertyStates[tileId], level: nextLevel },
-      },
-    };
-    next = addLog(
-      next,
-      `⬆️ ${player.nombre} mejoró ${tile.name} a ${levelName} bebiendo ${formatDrink(drink, preset)}.`,
-      'property'
-    );
+    const eligibility = getUpgradeEligibility(state, player.id, tileId);
+    if (eligibility.canUpgrade) {
+      const effectiveLevel = eligibility.nextLevel;
+      const effectiveDrink = drink || eligibility.drink;
+      next = recordPlayerDrink(next, player.id, effectiveDrink);
+      next = {
+        ...next,
+        propertyStates: {
+          ...next.propertyStates,
+          [tileId]: { ...next.propertyStates[tileId], level: effectiveLevel },
+        },
+      };
+      next = addLog(
+        next,
+        `⬆️ ${player.nombre} mejoró ${tile.name} a ${levelName} bebiendo ${formatDrink(effectiveDrink, preset)}.`,
+        'property'
+      );
+    }
   } else {
     next = addLog(next, `🙅 ${player.nombre} no mejoró ${tile.name}.`, 'info');
   }
 
   return advanceModalOrTurn(next);
+}
+
+/**
+ * Allows the active player to upgrade one of their own streets during their turn
+ * from the Board Inspector without landing on it and without ending the turn.
+ */
+export function upgradePropertyManually(state, tileId) {
+  if (isInputLocked(state)) return state;
+
+  const player = state.players[state.currentPlayerIndex];
+  if (!player) return state;
+
+  const eligibility = getUpgradeEligibility(state, player.id, tileId);
+  if (!eligibility.canUpgrade) return state;
+
+  const tile = BOARD_TILES[tileId];
+  const preset = state.drinkPreset || 'clasico';
+  const { nextLevel, drink } = eligibility;
+  const levelName = nextLevel === 1 ? 'Garito' : 'Discoteca';
+
+  let next = recordPlayerDrink(state, player.id, drink);
+  next = {
+    ...next,
+    propertyStates: {
+      ...next.propertyStates,
+      [tileId]: { ...next.propertyStates[tileId], level: nextLevel },
+    },
+  };
+  next = addLog(
+    next,
+    `⬆️ ${player.nombre} edificó ${levelName} en ${tile.name} bebiendo ${formatDrink(drink, preset)}.`,
+    'property'
+  );
+  return next;
 }
 
 export function resolvePayRent(state, tileId, ownerId, drink) {

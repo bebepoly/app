@@ -198,7 +198,8 @@ export const END_MODES = {
     label: 'Coma Etílico (Infinita)',
     shortLabel: 'Infinita',
     emoji: '♾️',
-    description: 'Sin límite de rondas. Termina al instante cuando un jugador abandona la mesa o decides cerrar la partida.',
+    description:
+      'Sin límite de rondas. Para edificar Garitos o Discotecas necesitas todas las calles del mismo color. Termina al instante cuando un jugador abandona la mesa o decides cerrar la partida.',
   },
 };
 
