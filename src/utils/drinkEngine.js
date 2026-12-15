@@ -1,3 +1,5 @@
+import { DRINK_PRESETS } from '../data/boardData.js';
+
 /**
  * Drink representation:
  * { tragos: number, mediosVasos: number, chupitos: number }
@@ -37,19 +39,44 @@ export function parseDrinkString(str) {
   return result;
 }
 
+export function toDrinkAmount(input) {
+  if (!input) return emptyDrink();
+  if (typeof input === 'string') return parseDrinkString(input);
+  if (typeof input === 'object') {
+    return {
+      tragos: Math.max(0, Number(input.tragos) || 0),
+      mediosVasos: Math.max(0, Number(input.mediosVasos) || 0),
+      chupitos: Math.max(0, Number(input.chupitos) || 0),
+    };
+  }
+  return emptyDrink();
+}
+
+export function isDrinkEmpty(drink) {
+  const normalized = toDrinkAmount(drink);
+  return normalized.tragos === 0 && normalized.mediosVasos === 0 && normalized.chupitos === 0;
+}
+
+export function hasDrink(drink) {
+  return !isDrinkEmpty(drink);
+}
+
 export function multiplyDrink(drink, factor = 1) {
+  const normalized = toDrinkAmount(drink);
   return {
-    tragos: (drink.tragos || 0) * factor,
-    mediosVasos: (drink.mediosVasos || 0) * factor,
-    chupitos: (drink.chupitos || 0) * factor,
+    tragos: normalized.tragos * factor,
+    mediosVasos: normalized.mediosVasos * factor,
+    chupitos: normalized.chupitos * factor,
   };
 }
 
 export function addDrinks(a, b) {
+  const normA = toDrinkAmount(a);
+  const normB = toDrinkAmount(b);
   return {
-    tragos: (a.tragos || 0) + (b.tragos || 0),
-    mediosVasos: (a.mediosVasos || 0) + (b.mediosVasos || 0),
-    chupitos: (a.chupitos || 0) + (b.chupitos || 0),
+    tragos: normA.tragos + normB.tragos,
+    mediosVasos: normA.mediosVasos + normB.mediosVasos,
+    chupitos: normA.chupitos + normB.chupitos,
   };
 }
 
@@ -60,11 +87,7 @@ export function addDrinks(a, b) {
  * - hardcore: doubles rents and card drinks (when isRentOrCard === true)
  */
 export function applyIntensity(drink, intensity = 'normal', { isRentOrCard = false } = {}) {
-  let next = {
-    tragos: drink.tragos || 0,
-    mediosVasos: drink.mediosVasos || 0,
-    chupitos: drink.chupitos || 0,
-  };
+  let next = toDrinkAmount(drink);
 
   if (intensity === 'hardcore' && isRentOrCard) {
     next = multiplyDrink(next, 2);
@@ -81,7 +104,7 @@ export function applyIntensity(drink, intensity = 'normal', { isRentOrCard = fal
   return next;
 }
 
-export function getDrinkPoints(drink) {
+export function getDrinkAlcoholPoints(drink) {
   if (!drink) return 0;
   return (
     (drink.tragos || 0) * DRINK_WEIGHTS.tragos +
@@ -90,30 +113,49 @@ export function getDrinkPoints(drink) {
   );
 }
 
-export function isDrinkEmpty(drink) {
-  return !drink || ((drink.tragos || 0) === 0 && (drink.mediosVasos || 0) === 0 && (drink.chupitos || 0) === 0);
+export function getDrinkPoints(drink) {
+  return getDrinkAlcoholPoints(drink);
 }
 
-export function formatDrink(drink, { withEmoji = true } = {}) {
-  if (!drink) return '0 tragos';
+export function formatDrink(amount, presetOrOptions = 'clasico', maybeOptions = {}) {
+  let drinkPreset = 'clasico';
+  let options = maybeOptions;
+
+  if (typeof presetOrOptions === 'object' && presetOrOptions !== null) {
+    options = presetOrOptions;
+    drinkPreset = options.drinkPreset || 'clasico';
+  } else if (typeof presetOrOptions === 'string') {
+    drinkPreset = presetOrOptions;
+  }
+
+  const { withEmoji = true } = options;
+  const preset = DRINK_PRESETS[drinkPreset] || DRINK_PRESETS.clasico;
+  const drink = toDrinkAmount(amount);
   const parts = [];
 
-  if (drink.chupitos > 0) {
-    const label = drink.chupitos === 1 ? '1 Chupito' : `${drink.chupitos} Chupitos`;
-    parts.push(withEmoji ? `🥃 ${label}` : label);
-  }
-  if (drink.mediosVasos > 0) {
-    const label = drink.mediosVasos === 1 ? 'Medio vaso' : `${drink.mediosVasos} Medios vasos`;
-    parts.push(withEmoji ? `🥤 ${label}` : label);
-  }
-  if (drink.tragos > 0) {
-    const label = drink.tragos === 1 ? '1 trago' : `${drink.tragos} tragos`;
-    parts.push(withEmoji ? `🍺 ${label}` : label);
+  for (const key of ['chupitos', 'mediosVasos', 'tragos']) {
+    const count = drink[key];
+    if (count > 0) {
+      const unit = preset.units[key];
+      const text = count === 1 ? `1 ${unit.singular}` : `${count} ${unit.plural}`;
+      parts.push(withEmoji ? `${unit.emoji} ${text}` : text);
+    }
   }
 
-  return parts.length > 0 ? parts.join(' + ') : (withEmoji ? '✨ Nada' : 'Nada');
+  if (parts.length > 0) return parts.join(' + ');
+  return withEmoji ? '✨ Nada' : 'Nada';
+}
+
+export function formatTileDrink(
+  rawAmount,
+  intensity = 'normal',
+  drinkPreset = 'clasico',
+  { isRentOrCard = false, withEmoji = true } = {}
+) {
+  const scaled = applyIntensity(toDrinkAmount(rawAmount), intensity, { isRentOrCard });
+  return formatDrink(scaled, drinkPreset, { withEmoji });
 }
 
 export function getPropertyBuyPoints(tile) {
-  return getDrinkPoints(parseDrinkString(tile.buyCost));
+  return getDrinkAlcoholPoints(toDrinkAmount(tile?.buyCost));
 }

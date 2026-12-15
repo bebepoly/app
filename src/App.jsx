@@ -1,15 +1,35 @@
-import { useEffect, useState } from 'react';
-import { Dices, Map, Trophy, Users, RotateCcw, Settings2, X, Flag } from 'lucide-react';
-import { INTENSITY_MODES } from './data/boardData';
+import { Suspense, lazy, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  Dices,
+  Download,
+  Flag,
+  Home,
+  Map as MapIcon,
+  Repeat2,
+  RotateCcw,
+  Settings2,
+  Sun,
+  Trash2,
+  Trophy,
+  Undo2,
+  Users,
+  Vibrate,
+  X,
+} from 'lucide-react';
+import { DRINK_PRESETS, END_GAME_MODES, INTENSITY_MODES, PLAYER_COLORS } from './data/boardData';
 import {
   addManualDrinkStat,
+  adjustPlayerDrink,
   advanceModalOrTurn,
+  clearDeletedBackup,
   clearGameState,
   createNewGame,
   executePropertyTrade,
   finishGameByAbandon,
   finishGameManually,
   getFreePropertiesCount,
+  loadDeletedBackup,
   loadGameState,
   payBailBeforeRoll,
   resolveBuyProperty,
@@ -18,188 +38,407 @@ import {
   resolvePayRent,
   resolveTax,
   resolveUpgradeProperty,
+  saveDeletedBackup,
   saveGameState,
   submitPhysicalDiceRoll,
   useJailFreeCardBeforeRoll,
 } from './utils/gameEngine';
-import SetupScreen from './components/SetupScreen';
+import { useHaptics } from './hooks/useHaptics';
+import { usePwaUpdate } from './hooks/usePwaUpdate';
+import { useWakeLock } from './hooks/useWakeLock';
+import ConfirmDialog from './components/ConfirmDialog';
 import DiceControlPanel from './components/DiceControlPanel';
-import BoardView from './components/BoardView';
-import RankingView from './components/RankingView';
-import PlayersView from './components/PlayersView';
+import ModalShell from './components/ModalShell';
 import ResolutionModal from './components/ResolutionModal';
-import TradeModal from './components/TradeModal';
-import AbandonModal from './components/AbandonModal';
-import PodiumScreen from './components/PodiumScreen';
+import SetupScreen from './components/SetupScreen';
+import {
+  BrandEmblem,
+  ChupitoIcon,
+  JailBarsIcon,
+  MedioVasoIcon,
+  PotIcon,
+  SuddenDeathIcon,
+  TragoIcon,
+  UberCarIcon,
+} from './components/icons/DrinkIcons';
+
+const BoardView = lazy(() => import('./components/BoardView'));
+const RankingView = lazy(() => import('./components/RankingView'));
+const PlayersView = lazy(() => import('./components/PlayersView'));
+const PodiumScreen = lazy(() => import('./components/PodiumScreen'));
+const TradeModal = lazy(() => import('./components/TradeModal'));
+const AbandonModal = lazy(() => import('./components/AbandonModal'));
+
+function getTokenTextColor(hex) {
+  return PLAYER_COLORS.find((c) => c.hex === hex)?.textColor || '#12100B';
+}
+
+function PanelSkeleton() {
+  return (
+    <div
+      className="rounded-3xl bg-[#151B17] border border-[rgba(236,231,218,0.10)] p-5 space-y-4 animate-pulse"
+      aria-busy="true"
+      aria-label="Cargando vista"
+    >
+      <div className="h-5 w-40 rounded-lg bg-[#1E2621]" />
+      <div className="h-24 w-full rounded-2xl bg-[#1E2621]" />
+      <div className="h-16 w-full rounded-2xl bg-[#1E2621]" />
+      <div className="h-16 w-full rounded-2xl bg-[#1E2621]" />
+    </div>
+  );
+}
+
+function ScreenSkeleton() {
+  return (
+    <div
+      className="min-h-dvh bg-[#0D110E] px-4 py-8 pt-safe pb-safe"
+      aria-busy="true"
+      aria-label="Cargando podio"
+    >
+      <div className="w-full max-w-lg mx-auto space-y-4 animate-pulse">
+        <div className="h-10 w-48 rounded-xl bg-[#151B17]" />
+        <div className="h-44 w-full rounded-3xl bg-[#151B17]" />
+        <div className="h-28 w-full rounded-2xl bg-[#151B17]" />
+        <div className="h-28 w-full rounded-2xl bg-[#151B17]" />
+      </div>
+    </div>
+  );
+}
+
+function ModalSkeleton() {
+  return (
+    <div className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center sm:p-4">
+      <div className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-[#151B17] border border-[rgba(236,231,218,0.20)] p-5 space-y-3 animate-pulse pb-safe">
+        <div className="h-6 w-44 rounded-lg bg-[#1E2621]" />
+        <div className="h-28 w-full rounded-2xl bg-[#1E2621]" />
+        <div className="h-12 w-full rounded-xl bg-[#1E2621]" />
+      </div>
+    </div>
+  );
+}
 
 export default function App() {
   const [savedGame, setSavedGame] = useState(() => loadGameState());
+  const [deletedBackup, setDeletedBackup] = useState(() => loadDeletedBackup());
   const [gameState, setGameState] = useState(null);
-  const [activeTab, setActiveTab] = useState('play'); // 'play' | 'board' | 'ranking' | 'players'
+  const [historyStack, setHistoryStack] = useState([]);
+  const [activeTab, setActiveTab] = useState('play'); // 'play' | 'board' | 'players' | 'ranking'
+  const [boardViewMode, setBoardViewMode] = useState('grid'); // 'grid' | 'list'
   const [showTradeModal, setShowTradeModal] = useState(false);
   const [showAbandonModal, setShowAbandonModal] = useState(false);
   const [showMenuModal, setShowMenuModal] = useState(false);
+  const [confirmFinishOpen, setConfirmFinishOpen] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [undoToast, setUndoToast] = useState(false);
 
-  // Auto-persist every turn or action into localStorage
+  const gameStateRef = useRef(gameState);
+  gameStateRef.current = gameState;
+  const undoToastTimerRef = useRef(null);
+  const optionsTitleId = useId();
+
+  const haptics = useHaptics();
+  const wakeLock = useWakeLock(false);
+  const pwaUpdate = usePwaUpdate();
+
+  // Persist changes to localStorage without triggering redundant savedGame state updates
   useEffect(() => {
     if (gameState && (gameState.phase === 'playing' || gameState.phase === 'finished')) {
       saveGameState(gameState);
-      setSavedGame(gameState);
     }
   }, [gameState]);
 
-  const handleStartGame = (playersConfig, modoIntensidad, endGameConfig) => {
-    const fresh = createNewGame(playersConfig, modoIntensidad, endGameConfig);
+  useEffect(() => {
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }, [activeTab, gameState?.phase]);
+
+  useEffect(() => {
+    return () => {
+      if (undoToastTimerRef.current) {
+        clearTimeout(undoToastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const commitGameState = useCallback((updater) => {
+    const current = gameStateRef.current;
+    if (!current) return;
+    const next = typeof updater === 'function' ? updater(current) : updater;
+    if (!next || next === current) return;
+    gameStateRef.current = next;
+    setHistoryStack((prevStack) => [...prevStack.slice(-9), current]);
+    setGameState(next);
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    setHistoryStack((prevStack) => {
+      if (prevStack.length === 0) return prevStack;
+      const previousSnapshot = prevStack[prevStack.length - 1];
+      gameStateRef.current = previousSnapshot;
+      setGameState(previousSnapshot);
+      return prevStack.slice(0, -1);
+    });
+    haptics.tap();
+    setUndoToast(true);
+    if (undoToastTimerRef.current) {
+      clearTimeout(undoToastTimerRef.current);
+    }
+    undoToastTimerRef.current = setTimeout(() => {
+      setUndoToast(false);
+    }, 2200);
+  }, [haptics]);
+
+  const handleStartGame = (playersConfig, modoIntensidad, endGameConfig, drinkPreset = 'clasico') => {
+    const fresh = createNewGame(playersConfig, modoIntensidad, endGameConfig, drinkPreset);
+    gameStateRef.current = fresh;
+    setHistoryStack([]);
     setGameState(fresh);
     setActiveTab('play');
+    haptics.confirm();
   };
 
   const handleRematch = () => {
-    if (!gameState) return;
-    const playersConfig = gameState.players.map((p) => ({
+    const current = gameStateRef.current;
+    if (!current) return;
+    const playersConfig = current.players.map((p) => ({
       nombre: p.nombre,
       colorFicha: p.colorFicha,
     }));
-    const fresh = createNewGame(playersConfig, gameState.modoIntensidad, {
-      mode: gameState.endMode,
-      maxRounds: gameState.maxRounds,
-    });
+    const fresh = createNewGame(
+      playersConfig,
+      current.modoIntensidad,
+      {
+        mode: current.endMode,
+        maxRounds: current.maxRounds,
+      },
+      current.drinkPreset || 'clasico'
+    );
+    gameStateRef.current = fresh;
+    setHistoryStack([]);
     setGameState(fresh);
     setActiveTab('play');
+    haptics.confirm();
   };
 
   const handleResumeGame = () => {
-    if (savedGame) {
-      setGameState(savedGame);
-      setActiveTab('play');
-    }
+    if (!savedGame) return;
+    gameStateRef.current = savedGame;
+    setHistoryStack([]);
+    setGameState(savedGame);
+    setActiveTab('play');
+    haptics.tap();
   };
 
   const handleClearSaved = () => {
+    if (savedGame) {
+      saveDeletedBackup(savedGame);
+    }
     clearGameState();
     setSavedGame(null);
+    setDeletedBackup(loadDeletedBackup());
+    haptics.tap();
+  };
+
+  const handleRestoreDeleted = (backup) => {
+    if (!backup) return;
+    saveGameState(backup);
+    clearDeletedBackup();
+    setDeletedBackup(null);
+    setSavedGame(backup);
+    setHistoryStack([]);
+    gameStateRef.current = backup;
+    setGameState(backup);
+    setActiveTab('play');
+    haptics.confirm();
   };
 
   const handleResetToSetup = () => {
     setShowMenuModal(false);
+    setHistoryStack([]);
+    gameStateRef.current = null;
     setGameState(null);
+    setSavedGame(loadGameState());
   };
 
   const handleHardResetGame = () => {
+    const snapshotToBackup = gameStateRef.current || savedGame;
+    if (snapshotToBackup) {
+      saveDeletedBackup(snapshotToBackup);
+    }
     clearGameState();
     setSavedGame(null);
+    setDeletedBackup(loadDeletedBackup());
+    setHistoryStack([]);
     setShowMenuModal(false);
+    setConfirmDeleteOpen(false);
+    gameStateRef.current = null;
     setGameState(null);
+    haptics.tap();
   };
+
+  const uberPlayers = useMemo(() => {
+    if (!gameState?.players) return [];
+    return gameState.players.filter((p) => (p.uberRondas || 0) > 0);
+  }, [gameState?.players]);
 
   if (!gameState) {
     return (
       <SetupScreen
         savedGame={savedGame}
+        deletedBackup={deletedBackup}
         onResumeGame={handleResumeGame}
         onStartGame={handleStartGame}
         onClearSaved={handleClearSaved}
+        onRestoreDeleted={handleRestoreDeleted}
       />
     );
   }
 
   if (gameState.phase === 'finished') {
     return (
-      <PodiumScreen
-        gameState={gameState}
-        onRematch={handleRematch}
-        onBackToSetup={handleHardResetGame}
-      />
+      <Suspense fallback={<ScreenSkeleton />}>
+        <PodiumScreen
+          gameState={gameState}
+          onRematch={handleRematch}
+          onBackToSetup={handleHardResetGame}
+        />
+      </Suspense>
     );
   }
 
   const currentPlayer = gameState.players[gameState.currentPlayerIndex];
   const intensityInfo = INTENSITY_MODES[gameState.modoIntensidad] || INTENSITY_MODES.normal;
+  const endModeInfo = END_GAME_MODES[gameState.endMode] || END_GAME_MODES.rondas;
+  const presetInfo = DRINK_PRESETS[gameState.drinkPreset || 'clasico'] || DRINK_PRESETS.clasico;
   const freePropsCount = getFreePropertiesCount(gameState.propertyStates);
+  const canUndo = historyStack.length > 0;
+
+  const roundLabel =
+    gameState.endMode === 'rondas'
+      ? `R${gameState.currentRound}/${gameState.maxRounds}`
+      : `R${gameState.currentRound}`;
+
+  const showStatusStrip =
+    uberPlayers.length > 0 ||
+    gameState.endMode === 'muerte_subita' ||
+    pwaUpdate.needRefresh;
 
   return (
-    <div className="min-h-dvh bg-zinc-950 text-zinc-100 flex flex-col">
-      {/* Sticky Top HUD */}
-      <header className="sticky top-0 z-30 bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/90 px-3.5 py-2.5">
-        <div className="max-w-lg mx-auto space-y-2">
-          {/* Row 1: App Title, Pot, Intensity, Menu */}
+    <div className="min-h-dvh bg-[#0D110E] text-[#F5F1E6] flex flex-col">
+      {/* Compact Safe-Area Sticky Header */}
+      <header className="sticky top-0 z-30 bg-[#0D110E]/95 backdrop-blur-md border-b border-[rgba(236,231,218,0.10)] pt-safe">
+        <div className="max-w-lg mx-auto px-3.5 py-2.5 space-y-2">
+          {/* Top Row: Brand, Round/Mode, Pot, Quick Actions */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="text-lg">🍺</span>
-              <span className="font-black text-sm tracking-tight bg-gradient-to-r from-amber-300 to-orange-400 bg-clip-text text-transparent">
-                EL BEBEPOLY
-              </span>
-              <span
-                className={`px-2 py-0.5 rounded-full border text-[10px] font-black uppercase ${intensityInfo.badgeClass}`}
-              >
-                {intensityInfo.emoji} {intensityInfo.label}
-              </span>
-              {gameState.endMode === 'rondas' && (
+              <BrandEmblem className="w-7 h-7 shrink-0" />
+              <div className="min-w-0 flex flex-col">
+                <span className="font-display font-bold text-sm text-[#F5F1E6] tabular-nums leading-none">
+                  {roundLabel}
+                </span>
                 <span
-                  className={`px-2 py-0.5 rounded-full border text-[10px] font-black ${
-                    gameState.currentRound >= gameState.maxRounds
-                      ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-                      : 'bg-zinc-900 text-zinc-300 border-zinc-700'
+                  className={`text-xs font-semibold leading-tight mt-0.5 ${
+                    gameState.modoIntensidad === 'hardcore'
+                      ? 'text-[#E05252]'
+                      : gameState.modoIntensidad === 'suave'
+                        ? 'text-[#2D8A56]'
+                        : 'text-[#939083]'
                   }`}
                 >
-                  ⏱️ R{gameState.currentRound}/{gameState.maxRounds}
+                  {intensityInfo.label}
                 </span>
-              )}
-              {gameState.endMode === 'muerte_subita' && (
-                <span
-                  className={`px-2 py-0.5 rounded-full border text-[10px] font-black ${
-                    gameState.suddenDeathTriggered || freePropsCount === 0
-                      ? 'bg-rose-500/25 text-rose-200 border-rose-400'
-                      : 'bg-zinc-900 text-amber-300 border-zinc-700'
-                  }`}
-                >
-                  {gameState.suddenDeathTriggered || freePropsCount === 0
-                    ? '⚡ ÚLT. RONDA'
-                    : `⚡ Libres: ${freePropsCount}`}
-                </span>
-              )}
-              {gameState.endMode === 'infinita' && (
-                <span className="px-2 py-0.5 rounded-full border bg-zinc-900 text-zinc-300 border-zinc-700 text-[10px] font-black">
-                  ♾️ R{gameState.currentRound}
-                </span>
-              )}
+              </div>
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              {/* Parking Pot Pill */}
               <div
-                className="px-2.5 py-1 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-xs font-black"
+                className="min-h-[36px] px-2.5 py-1 rounded-xl bg-[#151B17] border border-[rgba(236,231,218,0.12)] text-[#2D8A56] text-xs font-bold flex items-center gap-1.5 tabular-nums"
                 title="Bote acumulado en Parking Gratuito"
+                aria-label={`Bote de Parking Gratuito: ${gameState.boteParking} tragos`}
               >
-                🅿️ {gameState.boteParking} 🍺
+                <PotIcon className="w-3.5 h-3.5" />
+                <span className="text-[#F5F1E6]">{gameState.boteParking}</span>
               </div>
+
+              {/* Undo Button */}
               <button
                 type="button"
-                onClick={() => setShowMenuModal(true)}
-                className="p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white transition cursor-pointer"
-                title="Opciones de partida"
+                disabled={!canUndo}
+                onClick={handleUndo}
+                aria-label="Deshacer última acción"
+                title={canUndo ? 'Deshacer última acción' : 'Nada que deshacer'}
+                className="min-h-[44px] min-w-[44px] rounded-xl bg-[#151B17] hover:bg-[#1E2621] disabled:opacity-35 disabled:pointer-events-none border border-[rgba(236,231,218,0.12)] text-[#F5F1E6] flex items-center justify-center transition cursor-pointer"
               >
-                <Settings2 className="w-4 h-4" />
+                <Undo2 className="w-4 h-4" aria-hidden="true" />
+              </button>
+
+              {/* Wake Lock Toggle */}
+              {wakeLock.supported && (
+                <button
+                  type="button"
+                  aria-pressed={wakeLock.enabled}
+                  onClick={() => {
+                    haptics.tap();
+                    wakeLock.toggle();
+                  }}
+                  aria-label={
+                    wakeLock.enabled
+                      ? 'Desactivar pantalla encendida'
+                      : 'Mantener pantalla encendida'
+                  }
+                  title={
+                    wakeLock.active
+                      ? 'Pantalla encendida activa'
+                      : wakeLock.enabled
+                        ? 'Pantalla encendida solicitada'
+                        : 'Mantener pantalla encendida'
+                  }
+                  className={`min-h-[44px] min-w-[44px] rounded-xl border flex items-center justify-center transition cursor-pointer ${
+                    wakeLock.active
+                      ? 'bg-[#2D8A56]/20 border-[#2D8A56] text-[#2D8A56]'
+                      : wakeLock.enabled
+                        ? 'bg-[#E5A93C]/20 border-[#E5A93C] text-[#E5A93C]'
+                        : 'bg-[#151B17] hover:bg-[#1E2621] border-[rgba(236,231,218,0.12)] text-[#B5B1A4]'
+                  }`}
+                >
+                  <Sun className="w-4 h-4" aria-hidden="true" />
+                </button>
+              )}
+
+              {/* Options Menu Button */}
+              <button
+                type="button"
+                onClick={() => {
+                  haptics.tap();
+                  setShowMenuModal(true);
+                }}
+                aria-label="Opciones de partida"
+                className="min-h-[44px] min-w-[44px] rounded-xl bg-[#151B17] hover:bg-[#1E2621] border border-[rgba(236,231,218,0.12)] text-[#F5F1E6] flex items-center justify-center transition cursor-pointer"
+              >
+                <Settings2 className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
           </div>
 
-          {/* Row 2: Active Player Turn Strip */}
-          <div
-            className="rounded-2xl bg-zinc-900 border-2 px-3 py-2 flex items-center justify-between gap-2 transition-colors"
-            style={{ borderColor: `${currentPlayer.colorFicha}99` }}
-          >
+          {/* Row 2: Active Turn Banner */}
+          <div className="rounded-2xl bg-[#151B17] border border-[rgba(236,231,218,0.14)] px-3 py-2 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               <div
-                className="w-8 h-8 rounded-xl flex items-center justify-center font-black text-zinc-950 text-xs shrink-0 shadow"
-                style={{ backgroundColor: currentPlayer.colorFicha }}
+                className="w-9 h-9 rounded-xl flex items-center justify-center font-display font-extrabold text-xs shrink-0"
+                style={{
+                  backgroundColor: currentPlayer.colorFicha,
+                  color: getTokenTextColor(currentPlayer.colorFicha),
+                }}
               >
                 {currentPlayer.nombre.slice(0, 2).toUpperCase()}
               </div>
               <div className="min-w-0">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 leading-none">
+                <p className="text-[11px] font-semibold text-[#939083] leading-none tabular-nums">
                   Turno #{gameState.turnCount}
                 </p>
-                <p className="font-black text-base text-white truncate leading-tight mt-0.5">
+                <p className="font-display font-bold text-base text-[#F5F1E6] truncate leading-tight mt-0.5">
                   {currentPlayer.nombre}
                 </p>
               </div>
@@ -207,22 +446,20 @@ export default function App() {
 
             <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
               {currentPlayer.enCarcel && (
-                <span className="px-2 py-0.5 rounded-lg bg-rose-500/20 text-rose-300 text-[10px] font-black">
-                  ⛓️ Cárcel
-                </span>
-              )}
-              {currentPlayer.uberRondas > 0 && (
-                <span className="px-2 py-0.5 rounded-lg bg-sky-500/20 text-sky-300 text-[10px] font-black">
-                  🚕 Uber
+                <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#E05252]/15 border border-[#E05252]/35 text-[#E05252] text-[11px] font-bold">
+                  <JailBarsIcon className="w-3.5 h-3.5" />
+                  Cárcel
                 </span>
               )}
               {gameState.doblesConsecutivos > 0 && (
-                <span className="px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-300 text-[10px] font-black">
-                  🎲 ×{gameState.doblesConsecutivos}
+                <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#E5A93C]/15 border border-[#E5A93C]/35 text-[#E5A93C] text-[11px] font-bold tabular-nums">
+                  <Dices className="w-3.5 h-3.5" aria-hidden="true" />
+                  ×{gameState.doblesConsecutivos}
                 </span>
               )}
-              <span className="px-2 py-0.5 rounded-lg bg-zinc-800 text-zinc-300 text-[10px] font-bold">
-                🏠 {currentPlayer.propiedades.length}
+              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#1E2621] border border-[rgba(236,231,218,0.10)] text-[#B5B1A4] text-[11px] font-bold tabular-nums">
+                <Home className="w-3.5 h-3.5 text-[#939083]" aria-hidden="true" />
+                {currentPlayer.propiedades.length}
               </span>
             </div>
           </div>
@@ -230,78 +467,187 @@ export default function App() {
       </header>
 
       {/* Main Content Area */}
-      <main className="flex-1 w-full max-w-lg mx-auto px-3.5 py-4 pb-24">
-        {activeTab === 'play' && (
-          <div className="space-y-4">
-            <DiceControlPanel
-              gameState={gameState}
-              onSubmitRoll={(val, isDoubles) =>
-                setGameState((prev) => submitPhysicalDiceRoll(prev, val, isDoubles))
-              }
-              onPayBail={() => setGameState((prev) => payBailBeforeRoll(prev))}
-              onUseJailCard={() => setGameState((prev) => useJailFreeCardBeforeRoll(prev))}
-              onOpenTrade={() => setShowTradeModal(true)}
-              onOpenAbandon={() => setShowAbandonModal(true)}
-            />
+      <main className="flex-1 w-full max-w-lg mx-auto px-3.5 py-4 pb-28 space-y-4">
+        {/* Conditional Active Status Strip */}
+        {showStatusStrip && (
+          <div className="space-y-2">
+            {(uberPlayers.length > 0 || gameState.endMode === 'muerte_subita') && (
+              <div className="flex flex-wrap items-center gap-2">
+                {gameState.endMode === 'muerte_subita' && (
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold tabular-nums ${
+                      gameState.suddenDeathTriggered || freePropsCount === 0
+                        ? 'bg-[#E05252]/15 border-[#E05252]/40 text-[#E05252]'
+                        : 'bg-[#151B17] border-[rgba(236,231,218,0.14)] text-[#E5A93C]'
+                    }`}
+                  >
+                    <SuddenDeathIcon className="w-3.5 h-3.5" />
+                    {gameState.suddenDeathTriggered || freePropsCount === 0
+                      ? 'Muerte Súbita: última ronda'
+                      : `Muerte Súbita · ${freePropsCount} libres`}
+                  </span>
+                )}
 
-            {/* Mini Recent Activity */}
-            {gameState.logs.length > 0 && (
-              <div className="rounded-2xl bg-zinc-900/70 border border-zinc-800/80 p-3 space-y-1.5">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                  Últimos eventos
-                </p>
-                {gameState.logs.slice(0, 3).map((log) => (
-                  <p key={log.id} className="text-xs text-zinc-300 leading-snug">
-                    {log.text}
+                {uberPlayers.length > 0 && (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#151B17] border border-[#3E8EDE]/40 text-[#3E8EDE] text-xs font-bold">
+                    <UberCarIcon className="w-3.5 h-3.5" />
+                    <span>
+                      Modo Uber: {uberPlayers.map((p) => p.nombre).join(', ')}
+                    </span>
+                  </span>
+                )}
+              </div>
+            )}
+
+            {pwaUpdate.needRefresh && (
+              <div className="rounded-2xl bg-[#151B17] border border-[#E5A93C]/50 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Download className="w-4 h-4 text-[#E5A93C] shrink-0" aria-hidden="true" />
+                  <p className="text-xs font-semibold text-[#F5F1E6] truncate">
+                    Hay una nueva versión lista
                   </p>
-                ))}
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={pwaUpdate.updateServiceWorker}
+                    className="min-h-[44px] px-3 py-1.5 rounded-xl bg-[#E5A93C] text-[#12100B] font-bold text-xs cursor-pointer"
+                  >
+                    Actualizar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={pwaUpdate.dismiss}
+                    aria-label="Cerrar aviso de actualización"
+                    className="min-h-[44px] min-w-[44px] rounded-xl bg-[#1E2621] text-[#B5B1A4] flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
               </div>
             )}
           </div>
         )}
 
-        {activeTab === 'board' && <BoardView gameState={gameState} />}
+        {/* Undo Feedback Toast */}
+        {undoToast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-xl bg-[#1E2621] border border-[#E5A93C]/50 px-3.5 py-2 text-xs font-semibold text-[#F5F1E6] flex items-center gap-2 animate-pop-in"
+          >
+            <Check className="w-4 h-4 text-[#2D8A56] shrink-0" aria-hidden="true" />
+            Acción anterior deshecha
+          </div>
+        )}
 
-        {activeTab === 'ranking' && (
-          <RankingView
-            gameState={gameState}
-            onAddManualDrink={(playerId, type) =>
-              setGameState((prev) => addManualDrinkStat(prev, playerId, type))
-            }
-          />
+        {activeTab === 'play' && (
+          <div className="space-y-4">
+            <DiceControlPanel
+              gameState={gameState}
+              haptics={haptics}
+              onSubmitRoll={(val, isDoubles) =>
+                commitGameState((prev) => submitPhysicalDiceRoll(prev, val, isDoubles))
+              }
+              onPayBail={() => commitGameState((prev) => payBailBeforeRoll(prev))}
+              onUseJailCard={() => commitGameState((prev) => useJailFreeCardBeforeRoll(prev))}
+              onOpenTrade={() => setShowTradeModal(true)}
+              onOpenAbandon={() => setShowAbandonModal(true)}
+            />
+
+            {gameState.logs.length > 0 && (
+              <section
+                aria-label="Últimos eventos"
+                className="rounded-2xl bg-[#151B17] border border-[rgba(236,231,218,0.10)] p-3.5 space-y-2"
+              >
+                <p className="text-xs font-bold uppercase tracking-wider text-[#939083]">
+                  Últimos eventos
+                </p>
+                <div className="space-y-1.5">
+                  {gameState.logs.slice(0, 3).map((log) => (
+                    <p key={log.id} className="text-xs text-[#B5B1A4] leading-snug">
+                      {log.text}
+                    </p>
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
+        )}
+
+        {activeTab === 'board' && (
+          <Suspense fallback={<PanelSkeleton />}>
+            <BoardView
+              gameState={gameState}
+              viewMode={boardViewMode}
+              onViewModeChange={setBoardViewMode}
+            />
+          </Suspense>
         )}
 
         {activeTab === 'players' && (
-          <PlayersView gameState={gameState} onOpenTrade={() => setShowTradeModal(true)} />
+          <Suspense fallback={<PanelSkeleton />}>
+            <PlayersView gameState={gameState} onOpenTrade={() => setShowTradeModal(true)} />
+          </Suspense>
+        )}
+
+        {activeTab === 'ranking' && (
+          <Suspense fallback={<PanelSkeleton />}>
+            <RankingView
+              gameState={gameState}
+              haptics={haptics}
+              onAddManualDrink={(playerId, type) =>
+                commitGameState((prev) => addManualDrinkStat(prev, playerId, type))
+              }
+              onAdjustDrink={(playerId, type, delta) =>
+                commitGameState((prev) => adjustPlayerDrink(prev, playerId, type, delta))
+              }
+            />
+          </Suspense>
         )}
       </main>
 
       {/* Mobile-First Bottom Navigation */}
-      <nav className="fixed bottom-0 inset-x-0 z-30 bg-zinc-950/95 backdrop-blur-md border-t border-zinc-800 pb-[env(safe-area-inset-bottom)]">
+      <nav
+        aria-label="Navegación principal"
+        className="fixed bottom-0 inset-x-0 z-30 bg-[#0D110E]/95 backdrop-blur-md border-t border-[rgba(236,231,218,0.10)] pb-safe"
+      >
         <div className="max-w-lg mx-auto grid grid-cols-4 px-2 py-1.5 gap-1">
           <NavButton
             active={activeTab === 'play'}
-            onClick={() => setActiveTab('play')}
-            icon={<Dices className="w-5 h-5" />}
-            label="Jugar"
+            onClick={() => {
+              haptics.tap();
+              setActiveTab('play');
+            }}
+            icon={<Dices className="w-5 h-5" aria-hidden="true" />}
+            label="Turno"
           />
           <NavButton
             active={activeTab === 'board'}
-            onClick={() => setActiveTab('board')}
-            icon={<Map className="w-5 h-5" />}
+            onClick={() => {
+              haptics.tap();
+              setActiveTab('board');
+            }}
+            icon={<MapIcon className="w-5 h-5" aria-hidden="true" />}
             label="Tablero"
           />
           <NavButton
-            active={activeTab === 'ranking'}
-            onClick={() => setActiveTab('ranking')}
-            icon={<Trophy className="w-5 h-5" />}
-            label="Ranking"
+            active={activeTab === 'players'}
+            onClick={() => {
+              haptics.tap();
+              setActiveTab('players');
+            }}
+            icon={<Users className="w-5 h-5" aria-hidden="true" />}
+            label="Jugadores"
           />
           <NavButton
-            active={activeTab === 'players'}
-            onClick={() => setActiveTab('players')}
-            icon={<Users className="w-5 h-5" />}
-            label="Jugadores"
+            active={activeTab === 'ranking'}
+            onClick={() => {
+              haptics.tap();
+              setActiveTab('ranking');
+            }}
+            icon={<Trophy className="w-5 h-5" aria-hidden="true" />}
+            label="Ranking"
           />
         </div>
       </nav>
@@ -309,112 +655,247 @@ export default function App() {
       {/* Active Tile / Card / Drink Distribution Resolution Modal */}
       <ResolutionModal
         gameState={gameState}
+        haptics={haptics}
         onResolveBuy={(tileId, drink, accept) =>
-          setGameState((prev) => resolveBuyProperty(prev, tileId, drink, accept))
+          commitGameState((prev) => resolveBuyProperty(prev, tileId, drink, accept))
         }
         onResolveUpgrade={(tileId, nextLevel, drink, accept) =>
-          setGameState((prev) => resolveUpgradeProperty(prev, tileId, nextLevel, drink, accept))
+          commitGameState((prev) => resolveUpgradeProperty(prev, tileId, nextLevel, drink, accept))
         }
         onResolveRent={(tileId, ownerId, drink) =>
-          setGameState((prev) => resolvePayRent(prev, tileId, ownerId, drink))
+          commitGameState((prev) => resolvePayRent(prev, tileId, ownerId, drink))
         }
         onResolveTax={(tileId, drink, potAdd) =>
-          setGameState((prev) => resolveTax(prev, tileId, drink, potAdd))
+          commitGameState((prev) => resolveTax(prev, tileId, drink, potAdd))
         }
         onResolveDistribute={(modal, allocations) =>
-          setGameState((prev) => resolveDistributeDrinks(prev, modal, allocations))
+          commitGameState((prev) => resolveDistributeDrinks(prev, modal, allocations))
         }
         onResolveCard={(modal, payload) =>
-          setGameState((prev) => resolveCardAction(prev, modal, payload))
+          commitGameState((prev) => resolveCardAction(prev, modal, payload))
         }
-        onDismissInfo={() => setGameState((prev) => advanceModalOrTurn(prev))}
+        onDismissInfo={() => commitGameState((prev) => advanceModalOrTurn(prev))}
       />
 
-      {/* Property Trade / Gift Modal */}
+      {/* Property Trade Modal */}
       {showTradeModal && (
-        <TradeModal
-          gameState={gameState}
-          onClose={() => setShowTradeModal(false)}
-          onConfirmTrade={(pA, pB, propsA, propsB) =>
-            setGameState((prev) => executePropertyTrade(prev, pA, pB, propsA, propsB))
-          }
-        />
+        <Suspense fallback={<ModalSkeleton />}>
+          <TradeModal
+            gameState={gameState}
+            onClose={() => setShowTradeModal(false)}
+            onConfirmTrade={(pA, pB, propsA, propsB) =>
+              commitGameState((prev) => executePropertyTrade(prev, pA, pB, propsA, propsB))
+            }
+          />
+        </Suspense>
       )}
 
-      {/* Abandon Modal (Coma Etílico Infinita) */}
+      {/* Abandon Modal */}
       {showAbandonModal && (
-        <AbandonModal
-          gameState={gameState}
-          onClose={() => setShowAbandonModal(false)}
-          onConfirmAbandon={(playerId) => {
-            setShowAbandonModal(false);
-            setGameState((prev) => finishGameByAbandon(prev, playerId));
-          }}
-        />
+        <Suspense fallback={<ModalSkeleton />}>
+          <AbandonModal
+            gameState={gameState}
+            onClose={() => setShowAbandonModal(false)}
+            onConfirmAbandon={(playerId) => {
+              setShowAbandonModal(false);
+              commitGameState((prev) => finishGameByAbandon(prev, playerId));
+            }}
+          />
+        </Suspense>
       )}
 
-      {/* Game Options Modal */}
-      {showMenuModal && (
-        <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setShowMenuModal(false)}
-        >
-          <div
-            className="w-full max-w-sm rounded-3xl bg-zinc-900 border border-zinc-700 p-5 space-y-4 animate-pop-in"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="font-black text-lg text-white">Opciones de Partida</h3>
-              <button
-                type="button"
-                onClick={() => setShowMenuModal(false)}
-                className="p-2 rounded-xl bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
+      {/* Options Menu Modal */}
+      <ModalShell
+        isOpen={showMenuModal}
+        onClose={() => setShowMenuModal(false)}
+        titleId={optionsTitleId}
+        dismissible
+        maxWidthClass="max-w-sm"
+      >
+        <div className="p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2
+                id={optionsTitleId}
+                className="font-display text-lg font-bold text-[#F5F1E6]"
               >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="rounded-2xl bg-zinc-950 border border-zinc-800 p-3.5 text-xs text-zinc-400 space-y-1">
-              <p>
-                <strong className="text-zinc-200">Guardado automático activo:</strong> tu partida se
-                guarda en este navegador tras cada acción.
-              </p>
-              <p>
-                Leyenda: 🍺 Trago (1pt) · 🥤 Medio vaso (3pts) · 🥃 Chupito (4pts)
+                Opciones de partida
+              </h2>
+              <p className="text-xs text-[#939083]">
+                {endModeInfo.shortLabel} · {intensityInfo.label} · {presetInfo.label}
               </p>
             </div>
+            <button
+              type="button"
+              onClick={() => setShowMenuModal(false)}
+              aria-label="Cerrar opciones"
+              className="min-h-[44px] min-w-[44px] rounded-xl bg-[#1E2621] hover:bg-[#27312B] text-[#B5B1A4] hover:text-[#F5F1E6] flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
 
-            <div className="space-y-2.5">
+          {/* Preset Legend */}
+          <div className="rounded-2xl bg-[#0D110E] border border-[rgba(236,231,218,0.10)] p-3.5 space-y-2 text-xs text-[#B5B1A4]">
+            <p className="text-[#F5F1E6] font-semibold">
+              Guardado automático activo en este navegador.
+            </p>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="inline-flex items-center gap-1">
+                <TragoIcon className="w-3.5 h-3.5 text-[#E5A93C]" />
+                {presetInfo.units.tragos.singular} (1 pt)
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <MedioVasoIcon className="w-3.5 h-3.5 text-[#3E8EDE]" />
+                {presetInfo.units.mediosVasos.singular} (3 pts)
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <ChupitoIcon className="w-3.5 h-3.5 text-[#E05252]" />
+                {presetInfo.units.chupitos.singular} (4 pts)
+              </span>
+            </div>
+          </div>
+
+          {/* Quick Table Actions & Preferences */}
+          <div className="space-y-2">
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => {
                   setShowMenuModal(false);
-                  setGameState((prev) => finishGameManually(prev));
+                  setShowTradeModal(true);
                 }}
-                className="w-full py-3.5 px-4 rounded-2xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-black text-sm flex items-center justify-center gap-2 transition cursor-pointer"
+                className="min-h-[44px] px-3 py-2.5 rounded-xl bg-[#1E2621] hover:bg-[#27312B] border border-[rgba(236,231,218,0.12)] text-[#F5F1E6] font-semibold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
               >
-                <Flag className="w-4 h-4" />
-                Finalizar Partida (Ver Podio Final)
+                <Repeat2 className="w-4 h-4 text-[#E5A93C]" aria-hidden="true" />
+                Intercambio
               </button>
               <button
                 type="button"
-                onClick={handleResetToSetup}
-                className="w-full py-3.5 px-4 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-bold text-sm transition cursor-pointer"
+                onClick={() => {
+                  setShowMenuModal(false);
+                  setShowAbandonModal(true);
+                }}
+                className="min-h-[44px] px-3 py-2.5 rounded-xl bg-[#1E2621] hover:bg-[#27312B] border border-[rgba(236,231,218,0.12)] text-[#F5F1E6] font-semibold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
               >
-                Volver al inicio (conservar partida)
-              </button>
-              <button
-                type="button"
-                onClick={handleHardResetGame}
-                className="w-full py-3.5 px-4 rounded-2xl bg-rose-500/20 border border-rose-500/40 hover:bg-rose-500/30 text-rose-300 font-black text-sm flex items-center justify-center gap-2 transition cursor-pointer"
-              >
-                <RotateCcw className="w-4 h-4" />
-                Terminar y borrar partida
+                <Flag className="w-4 h-4 text-[#E05252]" aria-hidden="true" />
+                Abandono
               </button>
             </div>
+
+            {/* Haptics Toggle */}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={haptics.enabled}
+              disabled={!haptics.supported}
+              onClick={haptics.toggle}
+              className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl bg-[#1E2621] hover:bg-[#27312B] disabled:opacity-50 border border-[rgba(236,231,218,0.12)] flex items-center justify-between gap-3 text-left transition cursor-pointer disabled:cursor-not-allowed"
+            >
+              <span className="flex items-center gap-2.5 text-sm font-semibold text-[#F5F1E6]">
+                <Vibrate className="w-4 h-4 text-[#E5A93C]" aria-hidden="true" />
+                <span>Vibración háptica</span>
+              </span>
+              <span className="text-xs font-bold text-[#B5B1A4]">
+                {!haptics.supported ? 'No compatible' : haptics.enabled ? 'Activa' : 'Desactivada'}
+              </span>
+            </button>
+
+            {/* Wake Lock Toggle */}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={wakeLock.enabled}
+              disabled={!wakeLock.supported}
+              onClick={() => {
+                haptics.tap();
+                wakeLock.toggle();
+              }}
+              className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl bg-[#1E2621] hover:bg-[#27312B] disabled:opacity-50 border border-[rgba(236,231,218,0.12)] flex items-center justify-between gap-3 text-left transition cursor-pointer disabled:cursor-not-allowed"
+            >
+              <span className="flex items-center gap-2.5 text-sm font-semibold text-[#F5F1E6]">
+                <Sun
+                  className={`w-4 h-4 ${wakeLock.active ? 'text-[#2D8A56]' : 'text-[#E5A93C]'}`}
+                  aria-hidden="true"
+                />
+                <span>Pantalla encendida</span>
+              </span>
+              <span className="text-xs font-bold text-[#B5B1A4]">
+                {!wakeLock.supported
+                  ? 'No compatible'
+                  : wakeLock.active
+                    ? 'Activa'
+                    : wakeLock.enabled
+                      ? 'En espera'
+                      : 'Desactivada'}
+              </span>
+            </button>
+          </div>
+
+          {/* Session Actions */}
+          <div className="space-y-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setShowMenuModal(false);
+                setConfirmFinishOpen(true);
+              }}
+              className="w-full min-h-[48px] py-3 px-4 rounded-2xl bg-[#E5A93C] hover:bg-[#ebb655] text-[#12100B] font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer"
+            >
+              <Flag className="w-4 h-4" aria-hidden="true" />
+              Finalizar partida (ver podio final)
+            </button>
+
+            <button
+              type="button"
+              onClick={handleResetToSetup}
+              className="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-[#1E2621] hover:bg-[#27312B] border border-[rgba(236,231,218,0.12)] text-[#F5F1E6] font-semibold text-sm flex items-center justify-center gap-2 transition cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4 text-[#B5B1A4]" aria-hidden="true" />
+              Volver a inicio (guardar partida)
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowMenuModal(false);
+                setConfirmDeleteOpen(true);
+              }}
+              className="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-[#E05252]/12 border border-[#E05252]/40 hover:bg-[#E05252]/20 text-[#E05252] font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" aria-hidden="true" />
+              Borrar partida
+            </button>
           </div>
         </div>
-      )}
+      </ModalShell>
+
+      {/* Confirm Finish Match */}
+      <ConfirmDialog
+        isOpen={confirmFinishOpen}
+        onClose={() => setConfirmFinishOpen(false)}
+        onConfirm={() => {
+          haptics.celebrate();
+          commitGameState((prev) => finishGameManually(prev));
+        }}
+        title="¿Finalizar la partida ahora?"
+        description="Se cerrará la partida actual y pasaremos directamente al Podio Final con las puntuaciones de este momento."
+        confirmLabel="Ver podio final"
+        cancelLabel="Seguir jugando"
+        tone="primary"
+      />
+
+      {/* Confirm Delete Match */}
+      <ConfirmDialog
+        isOpen={confirmDeleteOpen}
+        onClose={() => setConfirmDeleteOpen(false)}
+        onConfirm={handleHardResetGame}
+        title="¿Borrar esta partida?"
+        description="Volverás al menú inicial. Guardaremos una copia de seguridad temporal por si quieres recuperarla."
+        confirmLabel="Borrar partida"
+        cancelLabel="Cancelar"
+        tone="danger"
+      />
     </div>
   );
 }
@@ -424,10 +905,11 @@ function NavButton({ active, onClick, icon, label }) {
     <button
       type="button"
       onClick={onClick}
-      className={`flex flex-col items-center justify-center py-2 rounded-2xl gap-1 transition active:scale-95 cursor-pointer ${
+      aria-current={active ? 'page' : undefined}
+      className={`min-h-[56px] flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl gap-1 transition active:scale-95 cursor-pointer ${
         active
-          ? 'bg-amber-400/15 text-amber-300 font-black'
-          : 'text-zinc-500 hover:text-zinc-300 font-semibold'
+          ? 'bg-[#1E2621] text-[#E5A93C] font-bold'
+          : 'text-[#B5B1A4] hover:text-[#F5F1E6] font-medium'
       }`}
     >
       {icon}

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <clipPath id="card-clip-maskable">
+      <rect x="-115" y="-145" width="230" height="290" rx="26" />
+    </clipPath>
+  </defs>
+
+  <!-- Fondo Tapete Nocturno full-bleed -->
+  <rect width="512" height="512" fill="#0D110E" />
+
+  <!-- Emblema centrado dentro de la safe-zone (68%-75%) -->
+  <g transform="translate(256, 256) scale(0.74) translate(-256, -256)">
+    <g transform="translate(226, 248) rotate(-8)">
+      <g clip-path="url(#card-clip-maskable)">
+        <rect x="-115" y="-145" width="230" height="290" fill="#1F6E43" />
+        <rect x="-115" y="-145" width="230" height="66" fill="#E5A93C" />
+        <line x1="-115" y1="-79" x2="115" y2="-79" stroke="#0D110E" stroke-width="6" />
+        <rect x="-76" y="-40" width="152" height="16" rx="8" fill="#F5F1E6" opacity="0.26" />
+        <rect x="-76" y="-6" width="104" height="14" rx="7" fill="#F5F1E6" opacity="0.18" />
+        <rect x="-76" y="26" width="128" height="14" rx="7" fill="#F5F1E6" opacity="0.18" />
+      </g>
+      <rect x="-115" y="-145" width="230" height="290" rx="26" fill="none" stroke="#E5A93C" stroke-width="8" />
+    </g>
+
+    <g transform="translate(324, 316) rotate(11)">
+      <rect x="-86" y="-86" width="172" height="172" rx="34" fill="#0D110E" />
+      <rect x="-76" y="-76" width="152" height="152" rx="28" fill="#F5F1E6" stroke="#E5A93C" stroke-width="5" />
+      <circle cx="0" cy="0" r="15" fill="#0D110E" />
+      <circle cx="-36" cy="-36" r="15" fill="#0D110E" />
+      <circle cx="36" cy="-36" r="15" fill="#0D110E" />
+      <circle cx="-36" cy="36" r="15" fill="#0D110E" />
+      <circle cx="36" cy="36" r="15" fill="#0D110E" />
+    </g>
+  </g>
+</svg>
