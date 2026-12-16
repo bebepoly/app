@@ -55,6 +55,7 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,woff2}'],
         navigateFallback: 'index.html',
+        navigateFallbackDenylist: [/^\/_vercel\//],
         cleanupOutdatedCaches: true,
       },
     }),
