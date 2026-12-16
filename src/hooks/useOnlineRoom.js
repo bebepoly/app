@@ -278,8 +278,10 @@ export function useConvexRoomController() {
     );
   }, [rematchMutation, runBusy]);
 
+  const isLobbyStatus = room?.status === 'lobby';
+
   useEffect(() => {
-    if (!session?.code || !session?.playerToken) return undefined;
+    if (!session?.code || !session?.playerToken || !isLobbyStatus) return undefined;
 
     const sendHeartbeat = () => {
       heartbeatMutation({
@@ -302,7 +304,7 @@ export function useConvexRoomController() {
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [session?.code, session?.playerToken, heartbeatMutation]);
+  }, [session?.code, session?.playerToken, isLobbyStatus, heartbeatMutation]);
 
   return {
     configured: true,

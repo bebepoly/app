@@ -7,6 +7,7 @@ import { createNewGame } from '../src/utils/gameEngine.js';
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_LOBBY_PLAYERS = 8;
+const MAX_ONLINE_LOGS = 60;
 
 const VALID_INTENSITIES = new Set(['suave', 'normal', 'hardcore']);
 const VALID_END_MODES = new Set(['rondas', 'muerte_subita', 'infinita']);
@@ -508,10 +509,14 @@ export const dispatchAction = mutationGeneric({
 
     const nextStatus = result.state.phase === 'finished' ? 'finished' : 'playing';
     const nextVersion = room.version + 1;
+    const compactedState =
+      Array.isArray(result.state.logs) && result.state.logs.length > MAX_ONLINE_LOGS
+        ? { ...result.state, logs: result.state.logs.slice(0, MAX_ONLINE_LOGS) }
+        : result.state;
 
     await ctx.db.patch(room._id, {
       status: nextStatus,
-      gameState: result.state,
+      gameState: compactedState,
       version: nextVersion,
       updatedAt: now,
       expiresAt: now + ROOM_TTL_MS,
@@ -529,7 +534,7 @@ export const heartbeat = mutationGeneric({
   handler: async (ctx, args) => {
     const now = Date.now();
     const room = await findRoomByCode(ctx, args.code);
-    if (!room) {
+    if (!room || room.status !== 'lobby') {
       return { ok: false };
     }
 
