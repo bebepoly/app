@@ -21,6 +21,8 @@ function getDrunkTitle(points) {
 export default function RankingView({
   gameState,
   haptics,
+  isOnlineRoom = false,
+  myPlayerId = null,
   onAddManualDrink,
   onAdjustDrink,
 }) {
@@ -112,6 +114,8 @@ export default function RankingView({
           const barWidth = score > 0 ? Math.max(6, Math.round((score / maxScore) * 100)) : 0;
           const stats = player.estadisticas || {};
           const isLeader = index === 0 && score > 0;
+          const isMe = isOnlineRoom && player.id === myPlayerId;
+          const canAdjustPlayer = !isOnlineRoom || isMe;
 
           return (
             <section
@@ -146,6 +150,11 @@ export default function RankingView({
                       <span className="font-display font-bold text-base text-[#F5F1E6] truncate">
                         {player.nombre}
                       </span>
+                      {isMe && (
+                        <span className="px-2 py-0.5 rounded-md bg-[#2D8A56]/20 border border-[#2D8A56]/40 text-[11px] font-bold text-[#F5F1E6] shrink-0">
+                          Tú
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs font-semibold text-[#E5A93C] mt-0.5">
                       {getDrunkTitle(score)}
@@ -199,54 +208,56 @@ export default function RankingView({
               </div>
 
               {/* Manual Drink Adjustments (- and + >= 44x44px) */}
-              <div className="pt-2.5 border-t border-[rgba(236,231,218,0.10)] space-y-1.5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#939083]">
-                  Ajuste manual
-                </p>
-                <div className="space-y-1.5">
-                  {manualControls.map((ctrl) => {
-                    const currentVal = stats[ctrl.statKey] || 0;
-                    return (
-                      <div
-                        key={ctrl.type}
-                        className="rounded-xl bg-[#0D110E] border border-[rgba(236,231,218,0.10)] px-3 py-1.5 flex items-center justify-between gap-2"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <DrinkIconByType
-                            type={ctrl.statKey}
-                            className={`w-4 h-4 shrink-0 ${ctrl.iconClass}`}
-                          />
-                          <span className="text-xs font-semibold text-[#F5F1E6] truncate">
-                            {ctrl.label}
-                          </span>
+              {canAdjustPlayer && (
+                <div className="pt-2.5 border-t border-[rgba(236,231,218,0.10)] space-y-1.5">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#939083]">
+                    Ajuste manual
+                  </p>
+                  <div className="space-y-1.5">
+                    {manualControls.map((ctrl) => {
+                      const currentVal = stats[ctrl.statKey] || 0;
+                      return (
+                        <div
+                          key={ctrl.type}
+                          className="rounded-xl bg-[#0D110E] border border-[rgba(236,231,218,0.10)] px-3 py-1.5 flex items-center justify-between gap-2"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <DrinkIconByType
+                              type={ctrl.statKey}
+                              className={`w-4 h-4 shrink-0 ${ctrl.iconClass}`}
+                            />
+                            <span className="text-xs font-semibold text-[#F5F1E6] truncate">
+                              {ctrl.label}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              disabled={currentVal <= 0}
+                              onClick={() => handleAdjust(player.id, ctrl.type, -1)}
+                              aria-label={`Restar ${ctrl.label} a ${player.nombre}`}
+                              className="min-h-[44px] min-w-[44px] rounded-xl bg-[#1E2621] hover:bg-[#27312B] disabled:opacity-35 disabled:pointer-events-none border border-[rgba(236,231,218,0.12)] text-[#F5F1E6] flex items-center justify-center transition cursor-pointer"
+                            >
+                              <Minus className="w-4 h-4" aria-hidden="true" />
+                            </button>
+                            <span className="w-7 text-center font-display font-bold text-sm text-[#F5F1E6] tabular-nums">
+                              {currentVal}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleAdjust(player.id, ctrl.type, 1)}
+                              aria-label={`Sumar ${ctrl.label} a ${player.nombre}`}
+                              className="min-h-[44px] min-w-[44px] rounded-xl bg-[#1E2621] hover:bg-[#27312B] border border-[rgba(236,231,218,0.12)] text-[#E5A93C] flex items-center justify-center transition cursor-pointer"
+                            >
+                              <Plus className="w-4 h-4" aria-hidden="true" />
+                            </button>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            disabled={currentVal <= 0}
-                            onClick={() => handleAdjust(player.id, ctrl.type, -1)}
-                            aria-label={`Restar ${ctrl.label} a ${player.nombre}`}
-                            className="min-h-[44px] min-w-[44px] rounded-xl bg-[#1E2621] hover:bg-[#27312B] disabled:opacity-35 disabled:pointer-events-none border border-[rgba(236,231,218,0.12)] text-[#F5F1E6] flex items-center justify-center transition cursor-pointer"
-                          >
-                            <Minus className="w-4 h-4" aria-hidden="true" />
-                          </button>
-                          <span className="w-7 text-center font-display font-bold text-sm text-[#F5F1E6] tabular-nums">
-                            {currentVal}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleAdjust(player.id, ctrl.type, 1)}
-                            aria-label={`Sumar ${ctrl.label} a ${player.nombre}`}
-                            className="min-h-[44px] min-w-[44px] rounded-xl bg-[#1E2621] hover:bg-[#27312B] border border-[rgba(236,231,218,0.12)] text-[#E5A93C] flex items-center justify-center transition cursor-pointer"
-                          >
-                            <Plus className="w-4 h-4" aria-hidden="true" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
+              )}
             </section>
           );
         })}

@@ -29,6 +29,10 @@ export default function CardModalBody({
   gameState,
   modal,
   onResolve,
+  onChooseC5Target,
+  isOnlineRoom = false,
+  myPlayerId = null,
+  busy = false,
   titleId,
   haptics,
 }) {
@@ -324,7 +328,185 @@ export default function CardModalBody({
         </div>
       )}
 
-      {card.effect === 'TARGET_CHUPITO_OR_PROPERTY' && (
+      {card.effect === 'TARGET_CHUPITO_OR_PROPERTY' && (() => {
+        const chupitoLabel = formatDrink(chupitoDrink, drinkPreset, { withEmoji: false });
+
+        if (isOnlineRoom && !modal.awaitingTargetPlayerId) {
+          const rivals = gameState.players.filter(
+            (p) => p.id !== currentPlayer.id && p.id !== gameState.abandonedPlayerId
+          );
+          return (
+            <div className="space-y-3.5">
+              <div className="space-y-2">
+                <p className="text-xs font-bold uppercase tracking-wider text-[#B5B1A4]">
+                  1. Elige jugador retado
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {rivals.map((p) => {
+                    const selected = c5TargetId === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        aria-pressed={selected}
+                        disabled={busy}
+                        onClick={() => {
+                          haptics?.tap();
+                          setC5TargetId(p.id);
+                        }}
+                        className={`min-h-[44px] px-3 py-2 rounded-xl border text-left text-sm font-bold flex items-center gap-2 transition cursor-pointer disabled:opacity-50 ${
+                          selected
+                            ? 'bg-[#1E2621] border-[#E5A93C] text-[#F5F1E6]'
+                            : 'bg-[#0D110E] border-[rgba(236,231,218,0.12)] text-[#B5B1A4] hover:border-[rgba(236,231,218,0.22)]'
+                        }`}
+                      >
+                        <span
+                          className="w-6 h-6 rounded-md inline-flex items-center justify-center text-[10px] font-extrabold shrink-0"
+                          style={{
+                            backgroundColor: p.colorFicha,
+                            color: getTokenTextColor(p.colorFicha),
+                          }}
+                        >
+                          {p.nombre.slice(0, 1).toUpperCase()}
+                        </span>
+                        <span className="truncate">{p.nombre}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={!c5Target || busy}
+                onClick={() => {
+                  haptics?.confirm();
+                  onChooseC5Target?.(c5TargetId);
+                }}
+                className="w-full min-h-[48px] py-3.5 px-4 rounded-2xl bg-[#E5A93C] hover:bg-[#eab555] disabled:bg-[#1E2621] disabled:text-[#939083] text-[#12100B] font-display font-extrabold text-base transition cursor-pointer disabled:cursor-not-allowed"
+              >
+                {c5Target ? `Enviar reto a ${c5Target.nombre}` : 'Elige un jugador'}
+              </button>
+            </div>
+          );
+        }
+
+        if (isOnlineRoom && modal.awaitingTargetPlayerId) {
+          const challenger = getPlayerById(gameState, modal.playerId ?? currentPlayer.id);
+          const targetPlayer = getPlayerById(gameState, modal.awaitingTargetPlayerId);
+
+          if (modal.awaitingTargetPlayerId !== myPlayerId) {
+            return (
+              <div className="rounded-2xl bg-[#0D110E] border border-[rgba(236,231,218,0.14)] p-4 text-center text-xs font-semibold text-[#B5B1A4]">
+                Esperando respuesta de{' '}
+                <strong className="text-[#F5F1E6]">{targetPlayer?.nombre || 'otro jugador'}</strong>...
+              </div>
+            );
+          }
+
+          const myProps = targetPlayer?.propiedades || [];
+          const effectiveCedeId =
+            c5PropId && myProps.some((id) => String(id) === String(c5PropId))
+              ? String(c5PropId)
+              : myProps[0] != null
+                ? String(myProps[0])
+                : '';
+
+          return (
+            <div className="space-y-3.5">
+              <div className="rounded-2xl bg-[#0D110E] border border-[#E5A93C]/45 p-4 text-center space-y-1">
+                <p className="text-sm font-bold text-[#F5F1E6]">
+                  <span style={{ color: challenger?.colorFicha || '#E5A93C' }}>
+                    {challenger?.nombre || 'Un rival'}
+                  </span>{' '}
+                  te reta a beber {chupitoLabel}
+                </p>
+                <p className="text-xs text-[#B5B1A4]">
+                  Elige si aceptas el trago o cedes una de tus propiedades.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  haptics?.penalty();
+                  onResolve({
+                    targetId: myPlayerId,
+                    targetAcceptedDrink: true,
+                    refusalPropertyId: null,
+                  });
+                }}
+                className="w-full min-h-[48px] py-3.5 px-4 rounded-2xl bg-[#2D8A56] hover:bg-[#349b62] disabled:opacity-50 text-[#F5F1E6] font-display font-extrabold text-base transition cursor-pointer disabled:cursor-not-allowed"
+              >
+                Beber {chupitoLabel}
+              </button>
+
+              {myProps.length > 0 && (
+                <div className="space-y-2.5 pt-1 border-t border-[rgba(236,231,218,0.10)]">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#939083]">
+                    O elige qué propiedad ceder
+                  </p>
+                  <div className="grid grid-cols-1 gap-1.5 max-h-36 overflow-y-auto pr-1">
+                    {myProps.map((propId) => {
+                      const propTile = BOARD_TILES[propId];
+                      const lvl = gameState.propertyStates[propId]?.level || 0;
+                      const isPropPicked = String(propId) === effectiveCedeId;
+                      return (
+                        <button
+                          key={propId}
+                          type="button"
+                          aria-pressed={isPropPicked}
+                          disabled={busy}
+                          onClick={() => {
+                            haptics?.tap();
+                            setC5PropId(String(propId));
+                          }}
+                          className={`min-h-[44px] w-full px-3 py-2 rounded-xl border text-left text-xs font-bold flex items-center justify-between gap-2 transition cursor-pointer ${
+                            isPropPicked
+                              ? 'bg-[#1E2621] border-[#E05252] text-[#F5F1E6]'
+                              : 'bg-[#0D110E] border-[rgba(236,231,218,0.12)] text-[#B5B1A4]'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            <span
+                              className="w-3 h-3 rounded-sm shrink-0"
+                              style={{ backgroundColor: propTile.color }}
+                            />
+                            <span className="truncate">{propTile.name}</span>
+                          </span>
+                          {propTile.type === 'calle' && lvl > 0 && (
+                            <span className="text-[11px] text-[#E5A93C] shrink-0">
+                              {UPGRADE_NAMES[lvl]}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={!effectiveCedeId || busy}
+                    onClick={() => {
+                      haptics?.confirm();
+                      onResolve({
+                        targetId: myPlayerId,
+                        targetAcceptedDrink: false,
+                        refusalPropertyId: Number(effectiveCedeId),
+                      });
+                    }}
+                    className="w-full min-h-[48px] py-3.5 px-4 rounded-2xl bg-[#E05252] hover:bg-[#e56565] disabled:bg-[#1E2621] disabled:text-[#939083] text-[#F5F1E6] font-display font-extrabold text-base transition cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    Ceder propiedad
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        }
+
+        return (
         <div className="space-y-3.5">
           <div className="space-y-2">
             <p className="text-xs font-bold uppercase tracking-wider text-[#B5B1A4]">
@@ -387,7 +569,7 @@ export default function CardModalBody({
                       : 'bg-[#0D110E] border-[rgba(236,231,218,0.12)] text-[#B5B1A4]'
                   }`}
                 >
-                  Acepta {formatDrink(chupitoDrink, drinkPreset, { withEmoji: false })}
+                  Acepta {chupitoLabel}
                 </button>
                 <button
                   type="button"
@@ -472,7 +654,8 @@ export default function CardModalBody({
             Confirmar reto
           </button>
         </div>
-      )}
+        );
+      })()}
 
       {card.effect === 'LEAST_DRUNK_PLAYER_DRINKS' && (
         <div className="space-y-3">

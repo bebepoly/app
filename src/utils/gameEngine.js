@@ -81,7 +81,8 @@ export function createNewGame(
   playersConfig,
   modoIntensidad = 'normal',
   endGameConfig = { mode: 'rondas', maxRounds: 10 },
-  drinkPreset = 'clasico'
+  drinkPreset = 'clasico',
+  diceMode = 'physical'
 ) {
   const endMode = endGameConfig?.mode || 'rondas';
   const maxRounds = endGameConfig?.maxRounds || 10;
@@ -89,9 +90,17 @@ export function createNewGame(
     typeof drinkPreset === 'string' && drinkPreset
       ? drinkPreset
       : endGameConfig?.drinkPreset || 'clasico';
+  const rawDiceMode =
+    typeof diceMode === 'string'
+      ? diceMode
+      : diceMode?.diceMode || endGameConfig?.diceMode || 'physical';
+  const resolvedDiceMode = rawDiceMode === 'digital' ? 'digital' : 'physical';
 
   const players = playersConfig.map((p, idx) => ({
-    id: `p_${idx + 1}_${Date.now()}_${idx}`,
+    id:
+      typeof p.id === 'string' && p.id.trim().length > 0
+        ? p.id.trim()
+        : `p_${idx + 1}_${Date.now()}_${idx}`,
     nombre: p.nombre.trim() || `Jugador ${idx + 1}`,
     colorFicha: p.colorFicha,
     posicion: 0,
@@ -124,6 +133,9 @@ export function createNewGame(
     phase: 'playing',
     modoIntensidad,
     drinkPreset: resolvedPreset,
+    diceMode: resolvedDiceMode,
+    lastDiceRoll: null,
+    pendingTrade: null,
     endMode,
     maxRounds,
     currentRound: 1,
@@ -1218,6 +1230,42 @@ export function resolveDistributeDrinks(state, modal, allocations) {
 }
 
 /**
+ * Sets the target player for a C5 ("Concurso de chupitos") card modal
+ * so online rooms can resolve it in 2 interactive steps without breaking local mode.
+ */
+export function setCardPendingTarget(state, targetId) {
+  if (!state || state.phase !== 'playing' || !Array.isArray(state.modalQueue) || state.modalQueue.length === 0) {
+    return state;
+  }
+
+  const activeModal = state.modalQueue[0];
+  if (
+    activeModal?.kind !== 'card' ||
+    activeModal.card?.id !== 'C5' ||
+    activeModal.awaitingTargetPlayerId
+  ) {
+    return state;
+  }
+
+  const actorId = activeModal.playerId ?? state.players[state.currentPlayerIndex]?.id;
+  const target = getPlayerById(state, targetId);
+  if (!target || target.id === state.abandonedPlayerId || target.id === actorId) {
+    return state;
+  }
+
+  return {
+    ...state,
+    modalQueue: [
+      {
+        ...activeModal,
+        awaitingTargetPlayerId: targetId,
+      },
+      ...state.modalQueue.slice(1),
+    ],
+  };
+}
+
+/**
  * Resolves any Suerte or Caja de Comunidad card action!
  */
 export function resolveCardAction(state, modal, payload = {}) {
@@ -1723,6 +1771,110 @@ export function executePropertyTrade(state, playerAId, playerBId, propsFromA, pr
   return next;
 }
 
+/**
+ * Creates a pending property trade proposal between two active players.
+ */
+export function proposeTrade(state, fromPlayerId, toPlayerId, fromPropIds = [], toPropIds = []) {
+  if (!state || state.phase !== 'playing' || state.pendingTrade) return state;
+  if (!fromPlayerId || !toPlayerId || fromPlayerId === toPlayerId) return state;
+
+  const fromPlayer = getPlayerById(state, fromPlayerId);
+  const toPlayer = getPlayerById(state, toPlayerId);
+  if (
+    !fromPlayer ||
+    !toPlayer ||
+    fromPlayer.id === state.abandonedPlayerId ||
+    toPlayer.id === state.abandonedPlayerId
+  ) {
+    return state;
+  }
+
+  const cleanFromProps = Array.isArray(fromPropIds)
+    ? [...new Set(fromPropIds.map(Number).filter((id) => Number.isInteger(id)))]
+    : [];
+  const cleanToProps = Array.isArray(toPropIds)
+    ? [...new Set(toPropIds.map(Number).filter((id) => Number.isInteger(id)))]
+    : [];
+
+  if (cleanFromProps.length + cleanToProps.length === 0) return state;
+
+  const validFrom = cleanFromProps.every(
+    (id) => state.propertyStates?.[id]?.ownerId === fromPlayerId
+  );
+  const validTo = cleanToProps.every((id) => state.propertyStates?.[id]?.ownerId === toPlayerId);
+  if (!validFrom || !validTo) return state;
+
+  let next = {
+    ...state,
+    pendingTrade: {
+      id: createModalId(),
+      fromPlayerId,
+      toPlayerId,
+      fromPropIds: cleanFromProps,
+      toPropIds: cleanToProps,
+      createdAt: Date.now(),
+    },
+  };
+  next = addLog(
+    next,
+    `📨 ${fromPlayer.nombre} propuso un intercambio a ${toPlayer.nombre}.`,
+    'trade'
+  );
+  return next;
+}
+
+/**
+ * Accepts or rejects/cancels an active pendingTrade.
+ */
+export function respondToTrade(state, actorPlayerId, accept) {
+  const pending = state?.pendingTrade;
+  if (!state || state.phase !== 'playing' || !pending || !actorPlayerId) return state;
+
+  if (accept === true) {
+    if (actorPlayerId !== pending.toPlayerId) return state;
+
+    const validFrom = pending.fromPropIds.every(
+      (id) => state.propertyStates?.[id]?.ownerId === pending.fromPlayerId
+    );
+    const validTo = pending.toPropIds.every(
+      (id) => state.propertyStates?.[id]?.ownerId === pending.toPlayerId
+    );
+    if (!validFrom || !validTo) return state;
+
+    const traded = executePropertyTrade(
+      state,
+      pending.fromPlayerId,
+      pending.toPlayerId,
+      pending.fromPropIds,
+      pending.toPropIds
+    );
+    return {
+      ...traded,
+      pendingTrade: null,
+    };
+  }
+
+  if (accept === false) {
+    if (actorPlayerId !== pending.toPlayerId && actorPlayerId !== pending.fromPlayerId) {
+      return state;
+    }
+    const actor = getPlayerById(state, actorPlayerId);
+    const verb = actorPlayerId === pending.fromPlayerId ? 'canceló' : 'rechazó';
+    let next = {
+      ...state,
+      pendingTrade: null,
+    };
+    next = addLog(
+      next,
+      `❌ ${actor?.nombre || 'Jugador'} ${verb} la propuesta de intercambio.`,
+      'trade'
+    );
+    return next;
+  }
+
+  return state;
+}
+
 const STAT_KEY_MAP = {
   trago: 'tragos',
   tragos: 'tragos',
@@ -1790,6 +1942,7 @@ export function finishGameByAbandon(state, abandonedPlayerId) {
     phase: 'finished',
     finishReason: 'abandono',
     abandonedPlayerId,
+    pendingTrade: null,
     modalQueue: [],
     extraTurnPending: false,
     ultimoAvisoDobles: false,
@@ -1807,6 +1960,7 @@ export function finishGameManually(state) {
     ...state,
     phase: 'finished',
     finishReason: 'manual',
+    pendingTrade: null,
     modalQueue: [],
     extraTurnPending: false,
     ultimoAvisoDobles: false,

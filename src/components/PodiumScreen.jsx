@@ -5,6 +5,7 @@ import {
   Flag,
   Gift,
   Infinity as InfinityIcon,
+  LogOut,
   RotateCcw,
   Settings2,
   Skull,
@@ -37,7 +38,15 @@ function renderEndModeIcon(endMode) {
   return <Clock className="w-3.5 h-3.5" aria-hidden="true" />;
 }
 
-export default function PodiumScreen({ gameState, onRematch, onBackToSetup }) {
+export default function PodiumScreen({
+  gameState,
+  onRematch,
+  onBackToSetup,
+  isOnlineRoom = false,
+  isHost = true,
+  onLeaveRoom,
+  busy = false,
+}) {
   const podium = useMemo(() => computeFinalPodium(gameState), [gameState]);
   const {
     winners,
@@ -382,24 +391,55 @@ export default function PodiumScreen({ gameState, onRematch, onBackToSetup }) {
         </section>
 
         {/* Footer Actions */}
-        <div className="grid grid-cols-1 gap-2.5 pt-1">
-          <button
-            type="button"
-            onClick={onRematch}
-            className="w-full min-h-[52px] py-3.5 px-5 rounded-2xl bg-[#E5A93C] hover:bg-[#ebb655] active:scale-[0.99] text-[#12100B] font-display font-extrabold text-base flex items-center justify-center gap-2 transition cursor-pointer"
-          >
-            <RotateCcw className="w-5 h-5" aria-hidden="true" />
-            Revancha (mismos jugadores)
-          </button>
-          <button
-            type="button"
-            onClick={onBackToSetup}
-            className="w-full min-h-[48px] py-3 px-5 rounded-2xl bg-[#1E2621] hover:bg-[#27312B] border border-[rgba(236,231,218,0.14)] active:scale-[0.99] text-[#F5F1E6] font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer"
-          >
-            <Settings2 className="w-4 h-4" aria-hidden="true" />
-            Volver al menú principal
-          </button>
-        </div>
+        {isOnlineRoom ? (
+          <div className="grid grid-cols-1 gap-2.5 pt-1">
+            {isHost ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onRematch}
+                className="w-full min-h-[52px] py-3.5 px-5 rounded-2xl bg-[#E5A93C] hover:bg-[#ebb655] disabled:opacity-50 active:scale-[0.99] text-[#12100B] font-display font-extrabold text-base flex items-center justify-center gap-2 transition cursor-pointer disabled:cursor-not-allowed"
+              >
+                <RotateCcw className="w-5 h-5" aria-hidden="true" />
+                <span>Nueva partida en esta sala</span>
+              </button>
+            ) : (
+              <div className="rounded-2xl bg-[#151B17] border border-[rgba(236,231,218,0.14)] px-4 py-4 text-center">
+                <p className="text-sm font-semibold text-[#B5B1A4]">
+                  Esperando a que el anfitrión inicie una nueva partida...
+                </p>
+              </div>
+            )}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onLeaveRoom}
+              className="w-full min-h-[48px] py-3 px-5 rounded-2xl bg-[#1E2621] hover:bg-[#27312B] disabled:opacity-50 border border-[rgba(236,231,218,0.14)] active:scale-[0.99] text-[#F5F1E6] font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer disabled:cursor-not-allowed"
+            >
+              <LogOut className="w-4 h-4" aria-hidden="true" />
+              <span>Salir de la sala</span>
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={onRematch}
+              className="w-full min-h-[52px] py-3.5 px-5 rounded-2xl bg-[#E5A93C] hover:bg-[#ebb655] active:scale-[0.99] text-[#12100B] font-display font-extrabold text-base flex items-center justify-center gap-2 transition cursor-pointer"
+            >
+              <RotateCcw className="w-5 h-5" aria-hidden="true" />
+              Revancha (mismos jugadores)
+            </button>
+            <button
+              type="button"
+              onClick={onBackToSetup}
+              className="w-full min-h-[48px] py-3 px-5 rounded-2xl bg-[#1E2621] hover:bg-[#27312B] border border-[rgba(236,231,218,0.14)] active:scale-[0.99] text-[#F5F1E6] font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer"
+            >
+              <Settings2 className="w-4 h-4" aria-hidden="true" />
+              Volver al menú principal
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

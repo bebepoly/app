@@ -84,6 +84,9 @@ export default function BoardView({
   onViewModeChange,
   onUpgradeProperty,
   haptics,
+  isOnlineRoom = false,
+  myPlayerId = null,
+  isMyTurn = true,
 }) {
   const [internalViewMode, setInternalViewMode] = useState('grid');
   const [listFilter, setListFilter] = useState('all'); // 'all' | 'free' | 'mine' | 'one_away'
@@ -116,6 +119,11 @@ export default function BoardView({
     return map;
   }, [gameState.players]);
 
+  const referencePlayer =
+    isOnlineRoom && myPlayerId
+      ? playersById.get(myPlayerId) || currentPlayer
+      : currentPlayer;
+
   const playersByTile = useMemo(() => {
     const map = new Map();
     for (const p of gameState.players) {
@@ -134,7 +142,7 @@ export default function BoardView({
       if (ids.length < 2) continue;
       let owned = 0;
       for (const id of ids) {
-        if (gameState.propertyStates[id]?.ownerId === currentPlayer.id) {
+        if (gameState.propertyStates[id]?.ownerId === referencePlayer.id) {
           owned += 1;
         }
       }
@@ -143,7 +151,7 @@ export default function BoardView({
       }
     }
     return groups;
-  }, [gameState.propertyStates, currentPlayer.id]);
+  }, [gameState.propertyStates, referencePlayer.id]);
 
   const filteredTiles = useMemo(() => {
     if (listFilter === 'all') return BOARD_TILES;
@@ -151,17 +159,17 @@ export default function BoardView({
       const prop = gameState.propertyStates[tile.id];
       if (!prop) return false;
       if (listFilter === 'free') return prop.ownerId === null;
-      if (listFilter === 'mine') return prop.ownerId === currentPlayer.id;
+      if (listFilter === 'mine') return prop.ownerId === referencePlayer.id;
       if (listFilter === 'one_away') {
         return (
           Boolean(tile.group) &&
           oneAwayGroups.has(tile.group) &&
-          prop.ownerId !== currentPlayer.id
+          prop.ownerId !== referencePlayer.id
         );
       }
       return true;
     });
-  }, [listFilter, gameState.propertyStates, currentPlayer.id, oneAwayGroups]);
+  }, [listFilter, gameState.propertyStates, referencePlayer.id, oneAwayGroups]);
 
   useEffect(() => {
     if (pendingScrollToMine && viewMode === 'list') {
@@ -172,7 +180,7 @@ export default function BoardView({
 
   const handleGoToMyTile = () => {
     haptics?.tap();
-    const isVisible = filteredTiles.some((t) => t.id === currentPlayer.posicion);
+    const isVisible = filteredTiles.some((t) => t.id === referencePlayer.posicion);
     if (!isVisible) {
       setListFilter('all');
       setPendingScrollToMine(true);
@@ -187,17 +195,23 @@ export default function BoardView({
   const inspectedOwner = inspectedProp?.ownerId
     ? playersById.get(inspectedProp.ownerId) || null
     : null;
+  const upgradeActorId = isOnlineRoom ? myPlayerId : currentPlayer.id;
   const inspectedEligibility =
-    inspectedTileId !== null
-      ? getUpgradeEligibility(gameState, currentPlayer.id, inspectedTileId)
+    inspectedTileId !== null && upgradeActorId
+      ? getUpgradeEligibility(gameState, upgradeActorId, inspectedTileId)
       : null;
+  const canDirectUpgrade = Boolean(
+    inspectedEligibility?.canUpgrade &&
+      onUpgradeProperty &&
+      (!isOnlineRoom || (isMyTurn && inspectedProp?.ownerId === myPlayerId))
+  );
 
   const upgradableCount = useMemo(
     () =>
-      (currentPlayer.propiedades || []).filter(
-        (propId) => getUpgradeEligibility(gameState, currentPlayer.id, propId).canUpgrade
+      (referencePlayer.propiedades || []).filter(
+        (propId) => getUpgradeEligibility(gameState, referencePlayer.id, propId).canUpgrade
       ).length,
-    [gameState, currentPlayer]
+    [gameState, referencePlayer]
   );
 
   const handleOpenInspector = (tileId) => {
@@ -212,7 +226,7 @@ export default function BoardView({
   };
 
   const handleUpgrade = () => {
-    if (!inspectedTile || !inspectedEligibility?.canUpgrade || !onUpgradeProperty) return;
+    if (!inspectedTile || !canDirectUpgrade || !onUpgradeProperty) return;
     const targetName = UPGRADE_NAMES[inspectedEligibility.nextLevel];
     haptics?.confirm();
     onUpgradeProperty(inspectedTile.id);
@@ -232,7 +246,9 @@ export default function BoardView({
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-medium text-[#B5B1A4]">
           {upgradableCount > 0
-            ? `Tienes ${formatPlural(upgradableCount, 'calle mejorable', 'calles mejorables')}: tócala para edificar`
+            ? isOnlineRoom && !isMyTurn
+              ? `Tienes ${formatPlural(upgradableCount, 'calle mejorable', 'calles mejorables')} (disponible en tu turno)`
+              : `Tienes ${formatPlural(upgradableCount, 'calle mejorable', 'calles mejorables')}: tócala para edificar`
             : 'Toca una casilla para ver su escritura o mejorar tus calles'}
         </p>
         <div className="inline-flex rounded-xl bg-[#151B17] border border-[rgba(236,231,218,0.12)] p-1 gap-1 shrink-0">
@@ -379,7 +395,7 @@ export default function BoardView({
                 className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#1E2621] hover:bg-[#27312B] border border-[rgba(236,231,218,0.16)] text-[#F5F1E6] text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
               >
                 <Crosshair className="w-4 h-4 text-[#E5A93C]" aria-hidden="true" />
-                <span>Ir a mi casilla (#{currentPlayer.posicion})</span>
+                <span>Ir a mi casilla (#{referencePlayer.posicion})</span>
               </button>
               <span className="text-xs font-semibold text-[#939083] tabular-nums">
                 {filteredTiles.length} casillas
@@ -426,10 +442,11 @@ export default function BoardView({
                 const propState = gameState.propertyStates[tile.id];
                 const owner = propState?.ownerId ? playersById.get(propState.ownerId) : null;
                 const playersHere = playersByTile.get(tile.id) || [];
-                const isCurrentPos = currentPlayer.posicion === tile.id;
+                const isCurrentPos = referencePlayer.posicion === tile.id;
                 const canUpgradeTile =
-                  owner?.id === currentPlayer.id &&
-                  getUpgradeEligibility(gameState, currentPlayer.id, tile.id).canUpgrade;
+                  owner?.id === referencePlayer.id &&
+                  (!isOnlineRoom || isMyTurn) &&
+                  getUpgradeEligibility(gameState, referencePlayer.id, tile.id).canUpgrade;
 
                 let subtitleText = tile.actionText || '';
                 if (propState && !owner && tile.buyCost) {
@@ -726,9 +743,7 @@ export default function BoardView({
               {/* Direct Upgrade Controls during active player's turn */}
               {inspectedTile.type === 'calle' && inspectedOwner && (
                 <>
-                  {inspectedOwner.id === currentPlayer.id &&
-                    inspectedEligibility?.canUpgrade &&
-                    onUpgradeProperty && (
+                  {canDirectUpgrade && (
                       <div className="rounded-2xl bg-[#1E2621] border border-[#E5A93C]/45 p-3.5 space-y-3">
                         <div className="flex items-center justify-between gap-2 text-xs">
                           <span className="font-bold text-[#E5A93C]">
@@ -764,7 +779,16 @@ export default function BoardView({
                       </div>
                     )}
 
-                  {inspectedOwner.id === currentPlayer.id &&
+                  {isOnlineRoom &&
+                    inspectedOwner.id === myPlayerId &&
+                    !isMyTurn &&
+                    inspectedEligibility?.canUpgrade && (
+                      <p className="text-xs text-center text-[#939083]">
+                        Solo puedes edificar esta calle durante tu turno.
+                      </p>
+                    )}
+
+                  {inspectedOwner.id === upgradeActorId &&
                     inspectedEligibility?.reason === 'requires_monopoly' && (
                       <div className="rounded-2xl bg-[#0D110E] border border-[#E5A93C]/40 p-3.5 flex items-start gap-2.5 text-xs text-[#B5B1A4] leading-relaxed">
                         <Lock className="w-4 h-4 text-[#E5A93C] shrink-0 mt-0.5" aria-hidden="true" />
@@ -784,14 +808,14 @@ export default function BoardView({
                       </div>
                     )}
 
-                  {inspectedOwner.id === currentPlayer.id &&
+                  {inspectedOwner.id === upgradeActorId &&
                     inspectedEligibility?.reason === 'max_level' && (
                       <div className="rounded-xl bg-[#2D8A56]/12 border border-[#2D8A56]/35 px-3 py-2 text-center text-xs font-bold text-[#F5F1E6]">
                         Discoteca al nivel máximo
                       </div>
                     )}
 
-                  {inspectedOwner.id !== currentPlayer.id && (inspectedProp?.level || 0) < 2 && (
+                  {inspectedOwner.id !== upgradeActorId && (inspectedProp?.level || 0) < 2 && (
                     <p className="text-xs text-center text-[#939083]">
                       Solo <strong className="text-[#F5F1E6]">{inspectedOwner.nombre}</strong> puede
                       mejorar esta calle durante su turno.
