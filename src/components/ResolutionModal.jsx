@@ -11,11 +11,15 @@ import { PotIcon } from './icons/DrinkIcons';
 export default function ResolutionModal({
   gameState,
   haptics,
+  isOnlineRoom = false,
+  myPlayerId = null,
+  busy = false,
   onResolveBuy,
   onResolveUpgrade,
   onResolveRent,
   onResolveTax,
   onResolveDistribute,
+  onChooseC5Target,
   onResolveCard,
   onDismissInfo,
 }) {
@@ -41,11 +45,15 @@ export default function ResolutionModal({
           modal={modal}
           titleId={titleId}
           haptics={haptics}
+          isOnlineRoom={isOnlineRoom}
+          myPlayerId={myPlayerId}
+          busy={busy}
           onResolveBuy={onResolveBuy}
           onResolveUpgrade={onResolveUpgrade}
           onResolveRent={onResolveRent}
           onResolveTax={onResolveTax}
           onResolveDistribute={onResolveDistribute}
+          onChooseC5Target={onChooseC5Target}
           onResolveCard={onResolveCard}
           onDismissInfo={onDismissInfo}
         />
@@ -59,11 +67,15 @@ function ModalContent({
   modal,
   titleId,
   haptics,
+  isOnlineRoom,
+  myPlayerId,
+  busy,
   onResolveBuy,
   onResolveUpgrade,
   onResolveRent,
   onResolveTax,
   onResolveDistribute,
+  onChooseC5Target,
   onResolveCard,
   onDismissInfo,
 }) {
@@ -102,6 +114,10 @@ function ModalContent({
         modal={modal}
         titleId={titleId}
         haptics={haptics}
+        isOnlineRoom={isOnlineRoom}
+        myPlayerId={myPlayerId}
+        busy={busy}
+        onChooseC5Target={onChooseC5Target}
         onResolve={(payload) => onResolveCard(modal, payload)}
       />
     );

@@ -7,14 +7,27 @@ function getTokenTextColor(hex) {
   return PLAYER_COLORS.find((c) => c.hex === hex)?.textColor || '#12100B';
 }
 
-export default function AbandonModal({ gameState, onClose, onConfirmAbandon, haptics }) {
+export default function AbandonModal({
+  gameState,
+  onClose,
+  onConfirmAbandon,
+  haptics,
+  isOnlineRoom = false,
+  myPlayerId = null,
+  busy = false,
+}) {
   const titleId = useId();
   const [selectedPlayerId, setSelectedPlayerId] = useState(
     () =>
+      (isOnlineRoom && myPlayerId) ||
       gameState.players[gameState.currentPlayerIndex]?.id ||
       gameState.players[0]?.id ||
       ''
   );
+  const myPlayer = isOnlineRoom
+    ? gameState.players.find((p) => p.id === myPlayerId) || null
+    : null;
+  const targetAbandonId = isOnlineRoom ? myPlayerId : selectedPlayerId;
 
   return (
     <ModalShell
@@ -33,7 +46,7 @@ export default function AbandonModal({ gameState, onClose, onConfirmAbandon, hap
               id={titleId}
               className="font-display text-lg font-extrabold text-[#F5F1E6] truncate"
             >
-              Un jugador abandona
+              {isOnlineRoom ? 'Abandonar partida' : 'Un jugador abandona'}
             </h2>
           </div>
           <button
@@ -53,68 +66,93 @@ export default function AbandonModal({ gameState, onClose, onConfirmAbandon, hap
         <div className="rounded-2xl bg-[#0D110E] border border-[#E05252]/40 p-3.5 text-xs text-[#B5B1A4] flex items-start gap-2.5 leading-relaxed">
           <AlertTriangle className="w-4 h-4 text-[#E05252] shrink-0 mt-0.5" aria-hidden="true" />
           <p>
-            Al confirmar el abandono, sus propiedades quedan libres y fuera de cómputo, la partida
-            termina de inmediato y gana el jugador activo con mayor puntuación patrimonial.
+            {isOnlineRoom
+              ? 'Al abandonar tu plaza, tus propiedades quedarán fuera de cómputo, la partida terminará para toda la sala y ganará el jugador activo con mayor puntuación patrimonial.'
+              : 'Al confirmar el abandono, sus propiedades quedan libres y fuera de cómputo, la partida termina de inmediato y gana el jugador activo con mayor puntuación patrimonial.'}
           </p>
         </div>
 
-        <div className="space-y-2 max-h-[42dvh] overflow-y-auto pr-1">
-          {gameState.players.map((player) => {
-            const active = selectedPlayerId === player.id;
-            return (
-              <button
-                key={player.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => {
-                  haptics?.tap();
-                  setSelectedPlayerId(player.id);
-                }}
-                className={`w-full min-h-[52px] rounded-2xl p-3 border-2 flex items-center justify-between gap-3 transition cursor-pointer ${
-                  active
-                    ? 'bg-[#E05252]/15 border-[#E05252] text-[#F5F1E6]'
-                    : 'bg-[#0D110E] border-[rgba(236,231,218,0.12)] text-[#B5B1A4] hover:border-[rgba(236,231,218,0.22)]'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span
-                    className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-xs font-extrabold shrink-0"
-                    style={{
-                      backgroundColor: player.colorFicha,
-                      color: getTokenTextColor(player.colorFicha),
-                    }}
-                  >
-                    {player.nombre.slice(0, 2).toUpperCase()}
-                  </span>
-                  <span className="font-bold text-base truncate text-[#F5F1E6]">
-                    {player.nombre}
-                  </span>
-                </div>
+        {isOnlineRoom ? (
+          myPlayer && (
+            <div className="rounded-2xl p-3 border-2 bg-[#E05252]/15 border-[#E05252] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
                 <span
-                  className={`text-xs font-bold px-2.5 py-1 rounded-lg shrink-0 ${
+                  className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-xs font-extrabold shrink-0"
+                  style={{
+                    backgroundColor: myPlayer.colorFicha,
+                    color: getTokenTextColor(myPlayer.colorFicha),
+                  }}
+                >
+                  {myPlayer.nombre.slice(0, 2).toUpperCase()}
+                </span>
+                <span className="font-bold text-base truncate text-[#F5F1E6]">
+                  {myPlayer.nombre}
+                </span>
+              </div>
+              <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-[#E05252] text-[#F5F1E6] shrink-0">
+                Tu plaza
+              </span>
+            </div>
+          )
+        ) : (
+          <div className="space-y-2 max-h-[42dvh] overflow-y-auto pr-1">
+            {gameState.players.map((player) => {
+              const active = selectedPlayerId === player.id;
+              return (
+                <button
+                  key={player.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    haptics?.tap();
+                    setSelectedPlayerId(player.id);
+                  }}
+                  className={`w-full min-h-[52px] rounded-2xl p-3 border-2 flex items-center justify-between gap-3 transition cursor-pointer ${
                     active
-                      ? 'bg-[#E05252] text-[#F5F1E6]'
-                      : 'bg-[#1E2621] text-[#B5B1A4]'
+                      ? 'bg-[#E05252]/15 border-[#E05252] text-[#F5F1E6]'
+                      : 'bg-[#0D110E] border-[rgba(236,231,218,0.12)] text-[#B5B1A4] hover:border-[rgba(236,231,218,0.22)]'
                   }`}
                 >
-                  {active ? 'Se retira' : 'Elegir'}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-xs font-extrabold shrink-0"
+                      style={{
+                        backgroundColor: player.colorFicha,
+                        color: getTokenTextColor(player.colorFicha),
+                      }}
+                    >
+                      {player.nombre.slice(0, 2).toUpperCase()}
+                    </span>
+                    <span className="font-bold text-base truncate text-[#F5F1E6]">
+                      {player.nombre}
+                    </span>
+                  </div>
+                  <span
+                    className={`text-xs font-bold px-2.5 py-1 rounded-lg shrink-0 ${
+                      active
+                        ? 'bg-[#E05252] text-[#F5F1E6]'
+                        : 'bg-[#1E2621] text-[#B5B1A4]'
+                    }`}
+                  >
+                    {active ? 'Se retira' : 'Elegir'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 gap-2 pt-1">
           <button
             type="button"
-            disabled={!selectedPlayerId}
+            disabled={!targetAbandonId || busy}
             onClick={() => {
               haptics?.penalty();
-              onConfirmAbandon(selectedPlayerId);
+              onConfirmAbandon(targetAbandonId);
             }}
             className="w-full min-h-[48px] py-3.5 px-5 rounded-2xl bg-[#E05252] hover:bg-[#e56565] disabled:bg-[#1E2621] disabled:text-[#939083] text-[#F5F1E6] font-display font-extrabold text-base transition cursor-pointer disabled:cursor-not-allowed"
           >
-            Confirmar abandono y terminar
+            {isOnlineRoom ? 'Abandonar partida' : 'Confirmar abandono y terminar'}
           </button>
           <button
             type="button"

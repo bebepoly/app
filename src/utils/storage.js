@@ -48,6 +48,9 @@ export function validateGameState(parsed) {
     schemaVersion: SCHEMA_VERSION,
     drinkPreset:
       parsed.drinkPreset && DRINK_PRESETS[parsed.drinkPreset] ? parsed.drinkPreset : 'clasico',
+    diceMode: parsed.diceMode === 'digital' ? 'digital' : 'physical',
+    lastDiceRoll: parsed.lastDiceRoll ?? null,
+    pendingTrade: parsed.pendingTrade ?? null,
   };
 }
 

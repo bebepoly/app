@@ -1,32 +1,30 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Clock,
-  Feather,
-  Flame,
-  Gauge,
-  Infinity as InfinityIcon,
+  AlertCircle,
+  Globe,
+  LogIn,
+  Palette,
   Play,
   Plus,
+  QrCode,
   RotateCcw,
+  Smartphone,
   Trash2,
   Users,
-  AlertCircle,
-  Palette,
 } from 'lucide-react';
 import {
   DRINK_PRESETS,
   END_GAME_MODES,
   INTENSITY_MODES,
   PLAYER_COLORS,
-  ROUND_OPTIONS,
 } from '../data/boardData';
 import { loadDeletedBackup } from '../utils/storage';
 import ConfirmDialog from './ConfirmDialog';
+import GameConfigSelectors, { TokenColorPicker } from './GameConfigSelectors';
 import {
   BrandEmblem,
   ChupitoIcon,
   MedioVasoIcon,
-  SuddenDeathIcon,
   TragoIcon,
 } from './icons/DrinkIcons';
 
@@ -34,21 +32,11 @@ function getColorMeta(hex) {
   return PLAYER_COLORS.find((c) => c.hex === hex) || { hex, name: 'Ficha', textColor: '#12100B' };
 }
 
-function renderPresetIcon(presetId) {
-  if (presetId === 'cerveza') return <MedioVasoIcon className="w-5 h-5" />;
-  return <TragoIcon className="w-5 h-5" />;
-}
-
-function renderIntensityIcon(modeId) {
-  if (modeId === 'suave') return <Feather className="w-5 h-5" aria-hidden="true" />;
-  if (modeId === 'hardcore') return <Flame className="w-5 h-5" aria-hidden="true" />;
-  return <Gauge className="w-5 h-5" aria-hidden="true" />;
-}
-
-function renderEndModeIcon(modeId) {
-  if (modeId === 'muerte_subita') return <SuddenDeathIcon className="w-5 h-5" />;
-  if (modeId === 'infinita') return <InfinityIcon className="w-5 h-5" aria-hidden="true" />;
-  return <Clock className="w-5 h-5" aria-hidden="true" />;
+function normalizeRoomCodeInput(value) {
+  return String(value || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 4);
 }
 
 export default function SetupScreen({
@@ -58,7 +46,14 @@ export default function SetupScreen({
   onStartGame,
   onClearSaved,
   onRestoreDeleted,
+  online,
 }) {
+  const initialCode = normalizeRoomCodeInput(online?.initialJoinCode);
+
+  const [playMode, setPlayMode] = useState(initialCode ? 'online' : 'local');
+  const [onlineSubTab, setOnlineSubTab] = useState(initialCode ? 'join' : 'create');
+
+  // Local mode state
   const nextIdRef = useRef(5);
   const createPlayerId = () => {
     const id = `setup_p_${nextIdRef.current}`;
@@ -72,11 +67,31 @@ export default function SetupScreen({
     { id: 'setup_p_3', nombre: 'Jugador 3', colorFicha: PLAYER_COLORS[2].hex },
     { id: 'setup_p_4', nombre: 'Jugador 4', colorFicha: PLAYER_COLORS[3].hex },
   ]);
+  const [diceMode, setDiceMode] = useState('physical');
   const [drinkPreset, setDrinkPreset] = useState('clasico');
   const [modoIntensidad, setModoIntensidad] = useState('normal');
   const [endMode, setEndMode] = useState('rondas');
   const [maxRounds, setMaxRounds] = useState(10);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+
+  // Online mode state
+  const [joinCode, setJoinCode] = useState(initialCode);
+  const [onlineName, setOnlineName] = useState('');
+  const [onlineColor, setOnlineColor] = useState(PLAYER_COLORS[0].hex);
+  const [onlineDiceMode, setOnlineDiceMode] = useState('physical');
+  const [onlineDrinkPreset, setOnlineDrinkPreset] = useState('clasico');
+  const [onlineIntensity, setOnlineIntensity] = useState('normal');
+  const [onlineEndMode, setOnlineEndMode] = useState('rondas');
+  const [onlineMaxRounds, setOnlineMaxRounds] = useState(10);
+
+  useEffect(() => {
+    const normalized = normalizeRoomCodeInput(online?.initialJoinCode);
+    if (normalized) {
+      setPlayMode('online');
+      setOnlineSubTab('join');
+      setJoinCode(normalized);
+    }
+  }, [online?.initialJoinCode]);
 
   const deletedBackup = deletedBackupProp !== undefined ? deletedBackupProp : loadDeletedBackup();
 
@@ -172,7 +187,7 @@ export default function SetupScreen({
     });
   };
 
-  const handleSubmit = (e) => {
+  const handleLocalSubmit = (e) => {
     e.preventDefault();
     if (players.length < 2 || validation.hasErrors) return;
     onStartGame(
@@ -182,11 +197,54 @@ export default function SetupScreen({
       })),
       modoIntensidad,
       { mode: endMode, maxRounds },
-      drinkPreset
+      drinkPreset,
+      diceMode
     );
   };
 
-  const activePreset = DRINK_PRESETS[drinkPreset] || DRINK_PRESETS.clasico;
+  const handleJoinSubmit = async (e) => {
+    e.preventDefault();
+    if (!online?.configured || online.busy) return;
+    const trimmedName = onlineName.trim();
+    const cleanedCode = normalizeRoomCodeInput(joinCode);
+    if (cleanedCode.length !== 4 || !trimmedName) return;
+    await online.joinRoom({
+      code: cleanedCode,
+      nombre: trimmedName,
+      colorFicha: onlineColor,
+    });
+  };
+
+  const handleCreateSubmit = async (e) => {
+    e.preventDefault();
+    if (!online?.configured || online.busy) return;
+    const trimmedName = onlineName.trim();
+    if (!trimmedName) return;
+    await online.createRoom({
+      nombre: trimmedName,
+      colorFicha: onlineColor,
+      config: {
+        diceMode: onlineDiceMode,
+        drinkPreset: onlineDrinkPreset,
+        modoIntensidad: onlineIntensity,
+        endMode: onlineEndMode,
+        maxRounds: onlineMaxRounds,
+      },
+    });
+  };
+
+  const shownPresetId =
+    playMode === 'online' && onlineSubTab === 'create' ? onlineDrinkPreset : drinkPreset;
+  const activePreset = DRINK_PRESETS[shownPresetId] || DRINK_PRESETS.clasico;
+
+  const canJoinSubmit =
+    Boolean(online?.configured) &&
+    normalizeRoomCodeInput(joinCode).length === 4 &&
+    onlineName.trim().length > 0 &&
+    !online?.busy;
+
+  const canCreateSubmit =
+    Boolean(online?.configured) && onlineName.trim().length > 0 && !online?.busy;
 
   return (
     <div className="min-h-dvh bg-[#0D110E] text-[#F5F1E6] flex flex-col items-center px-4 py-6 pt-safe pb-safe">
@@ -200,7 +258,7 @@ export default function SetupScreen({
                 El Bebepoly
               </h1>
               <p className="text-xs text-[#939083] mt-1 font-medium">
-                Tablero de 40 casillas con dados físicos reales
+                Tablero de 40 casillas · Modo físico o 100 % digital
               </p>
             </div>
           </div>
@@ -221,322 +279,459 @@ export default function SetupScreen({
           </div>
         </header>
 
-        {/* Saved Game Resume Card */}
-        {savedGame && (
-          <section
-            aria-label="Partida guardada"
-            className="rounded-2xl bg-[#151B17] border border-[rgba(236,231,218,0.20)] shadow-[0_10px_28px_rgba(0,0,0,0.45)] p-4 space-y-3"
+        {/* Primary Mode Selector */}
+        <div
+          role="group"
+          aria-label="Modo de juego"
+          className="grid grid-cols-2 gap-2 p-1.5 rounded-2xl bg-[#151B17] border border-[rgba(236,231,218,0.10)]"
+        >
+          <button
+            type="button"
+            aria-pressed={playMode === 'local'}
+            onClick={() => {
+              setPlayMode('local');
+              online?.clearError?.();
+            }}
+            className={`min-h-[44px] px-3 py-2 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 transition cursor-pointer ${
+              playMode === 'local'
+                ? 'bg-[#E5A93C] text-[#12100B]'
+                : 'text-[#B5B1A4] hover:text-[#F5F1E6] hover:bg-[#1E2621]'
+            }`}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-xs font-bold uppercase tracking-wider text-[#2D8A56]">
-                  {savedGame.phase === 'finished' ? 'Último podio final' : 'Partida en curso'}
-                </p>
-                <p className="text-sm text-[#F5F1E6] font-semibold mt-1 tabular-nums">
-                  Ronda {savedGame.currentRound || 1} · {savedGame.players.length} jugadores
-                </p>
-                <p className="text-xs text-[#B5B1A4] mt-0.5">
-                  {END_GAME_MODES[savedGame.endMode || 'rondas']?.shortLabel || 'Rondas'} ·{' '}
-                  {INTENSITY_MODES[savedGame.modoIntensidad]?.label || 'Normal'} ·{' '}
-                  {DRINK_PRESETS[savedGame.drinkPreset || 'clasico']?.label || 'Clásico'}
-                </p>
+            <Smartphone className="w-4 h-4" aria-hidden="true" />
+            <span>En este móvil</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={playMode === 'online'}
+            onClick={() => {
+              setPlayMode('online');
+              online?.clearError?.();
+            }}
+            className={`min-h-[44px] px-3 py-2 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 transition cursor-pointer ${
+              playMode === 'online'
+                ? 'bg-[#E5A93C] text-[#12100B]'
+                : 'text-[#B5B1A4] hover:text-[#F5F1E6] hover:bg-[#1E2621]'
+            }`}
+          >
+            <Globe className="w-4 h-4" aria-hidden="true" />
+            <span>Sala online</span>
+          </button>
+        </div>
+
+        {playMode === 'local' ? (
+          <>
+            {/* Saved Game Resume Card */}
+            {savedGame && (
+              <section
+                aria-label="Partida guardada"
+                className="rounded-2xl bg-[#151B17] border border-[rgba(236,231,218,0.20)] shadow-[0_10px_28px_rgba(0,0,0,0.45)] p-4 space-y-3"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#2D8A56]">
+                      {savedGame.phase === 'finished' ? 'Último podio final' : 'Partida en curso'}
+                    </p>
+                    <p className="text-sm text-[#F5F1E6] font-semibold mt-1 tabular-nums">
+                      Ronda {savedGame.currentRound || 1} · {savedGame.players.length} jugadores
+                    </p>
+                    <p className="text-xs text-[#B5B1A4] mt-0.5">
+                      {END_GAME_MODES[savedGame.endMode || 'rondas']?.shortLabel || 'Rondas'} ·{' '}
+                      {INTENSITY_MODES[savedGame.modoIntensidad]?.label || 'Normal'} ·{' '}
+                      {DRINK_PRESETS[savedGame.drinkPreset || 'clasico']?.label || 'Clásico'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearOpen(true)}
+                    aria-label="Borrar partida guardada"
+                    className="min-h-[44px] min-w-[44px] rounded-xl bg-[#1E2621] hover:bg-[#27312B] border border-[rgba(236,231,218,0.10)] text-[#B5B1A4] hover:text-[#E05252] flex items-center justify-center transition cursor-pointer shrink-0"
+                  >
+                    <Trash2 className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onResumeGame}
+                  className="w-full min-h-[48px] py-3 px-4 rounded-xl bg-[#2D8A56] hover:bg-[#349b62] active:scale-[0.99] text-[#F5F1E6] font-bold text-base flex items-center justify-center gap-2 transition cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4" aria-hidden="true" />
+                  {savedGame.phase === 'finished' ? 'Ver podio final' : 'Continuar partida'}
+                </button>
+              </section>
+            )}
+
+            {/* Deleted Backup Recovery Strip */}
+            {!savedGame && deletedBackup && (
+              <div className="rounded-2xl bg-[#151B17] border border-[rgba(236,231,218,0.12)] px-4 py-3 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[#F5F1E6]">
+                    Última partida borrada disponible
+                  </p>
+                  <p className="text-xs text-[#939083] tabular-nums truncate">
+                    Ronda {deletedBackup.currentRound || 1} · {deletedBackup.players.length} jugadores
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onRestoreDeleted?.(deletedBackup)}
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#1E2621] hover:bg-[#27312B] border border-[rgba(236,231,218,0.16)] text-[#E5A93C] font-bold text-xs shrink-0 transition cursor-pointer"
+                >
+                  Recuperar última partida borrada
+                </button>
               </div>
+            )}
+
+            {/* Local Setup Form */}
+            <form onSubmit={handleLocalSubmit} className="space-y-6" noValidate>
+              <GameConfigSelectors
+                diceMode={diceMode}
+                drinkPreset={drinkPreset}
+                modoIntensidad={modoIntensidad}
+                endMode={endMode}
+                maxRounds={maxRounds}
+                onChangeDiceMode={setDiceMode}
+                onChangeDrinkPreset={setDrinkPreset}
+                onChangeIntensity={setModoIntensidad}
+                onChangeEndMode={setEndMode}
+                onChangeMaxRounds={setMaxRounds}
+              />
+
+              {/* Players List */}
+              <section className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#B5B1A4]">
+                    <Users className="w-4 h-4 text-[#E5A93C]" aria-hidden="true" />
+                    <span className="tabular-nums">Jugadores ({players.length}/8)</span>
+                  </div>
+                  {players.length < 8 && (
+                    <button
+                      type="button"
+                      onClick={handleAddPlayer}
+                      className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1E2621] hover:bg-[#27312B] border border-[rgba(236,231,218,0.14)] text-[#E5A93C] text-xs font-bold transition cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" aria-hidden="true" />
+                      Añadir jugador
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-2.5">
+                  {players.map((player, idx) => {
+                    const colorMeta = getColorMeta(player.colorFicha);
+                    const normalizedName = player.nombre.trim().toLowerCase();
+                    const isNameInvalid =
+                      validation.emptyIds.has(player.id) ||
+                      validation.duplicateNames.has(normalizedName);
+                    const isColorDuplicate = validation.duplicateColors.has(player.colorFicha);
+
+                    return (
+                      <div
+                        key={player.id}
+                        className={`flex items-center gap-2.5 bg-[#151B17] border rounded-2xl p-2 ${
+                          isNameInvalid || isColorDuplicate
+                            ? 'border-[#E05252]/70'
+                            : 'border-[rgba(236,231,218,0.10)]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleCycleColor(player.id)}
+                          aria-label={`Cambiar color de ficha de ${player.nombre || `Jugador ${idx + 1}`} (${colorMeta.name})`}
+                          className="min-w-[44px] min-h-[44px] w-11 h-11 shrink-0 rounded-xl border border-white/20 flex items-center justify-center font-display font-extrabold text-sm tabular-nums transition active:scale-95 cursor-pointer"
+                          style={{
+                            backgroundColor: player.colorFicha,
+                            color: colorMeta.textColor,
+                          }}
+                        >
+                          {idx + 1}
+                        </button>
+
+                        <input
+                          type="text"
+                          value={player.nombre}
+                          onChange={(e) => handleNameChange(player.id, e.target.value)}
+                          maxLength={18}
+                          aria-label={`Nombre del jugador ${idx + 1}`}
+                          placeholder={`Jugador ${idx + 1}`}
+                          className="flex-1 min-w-0 min-h-[44px] bg-[#1E2621] border border-[rgba(236,231,218,0.12)] focus:border-[#E5A93C] focus:outline-none rounded-xl px-3.5 py-2 text-base font-semibold text-[#F5F1E6] placeholder:text-[#939083]"
+                        />
+
+                        <button
+                          type="button"
+                          disabled={players.length <= 2}
+                          onClick={() => handleRemovePlayer(player.id)}
+                          aria-label={`Eliminar a ${player.nombre || `Jugador ${idx + 1}`}`}
+                          className="min-w-[44px] min-h-[44px] rounded-xl text-[#939083] hover:text-[#E05252] hover:bg-[#E05252]/10 disabled:opacity-25 disabled:pointer-events-none flex items-center justify-center transition cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {validation.hasErrors ? (
+                  <div
+                    role="alert"
+                    className="rounded-2xl bg-[#E05252]/12 border border-[#E05252]/40 p-3.5 space-y-2.5 text-xs text-[#F5F1E6]"
+                  >
+                    <div className="flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 text-[#E05252] shrink-0 mt-0.5" aria-hidden="true" />
+                      <div className="space-y-1">
+                        {validation.emptyIds.size > 0 && (
+                          <p>Todos los jugadores deben tener un nombre.</p>
+                        )}
+                        {validation.duplicateNames.size > 0 && (
+                          <p>Hay nombres de jugador repetidos. Cámbialos para evitar confusiones.</p>
+                        )}
+                        {validation.duplicateColors.size > 0 && (
+                          <p>Hay fichas con el mismo color. Cada jugador debe llevar un color único.</p>
+                        )}
+                      </div>
+                    </div>
+                    {validation.duplicateColors.size > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleFixDuplicateColors}
+                        className="min-h-[44px] w-full px-3.5 py-2 rounded-xl bg-[#1E2621] hover:bg-[#27312B] border border-[rgba(236,231,218,0.20)] text-[#E5A93C] font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                      >
+                        <Palette className="w-4 h-4" aria-hidden="true" />
+                        Corregir colores automáticamente
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs text-[#939083] text-center">
+                    Toca el número de color de cada jugador para cambiar su ficha.
+                  </p>
+                )}
+              </section>
+
+              <button
+                type="submit"
+                disabled={validation.hasErrors || players.length < 2}
+                className="w-full min-h-[52px] py-3.5 px-6 rounded-2xl bg-[#E5A93C] hover:bg-[#ebb655] disabled:bg-[#1E2621] disabled:text-[#939083] active:scale-[0.99] text-[#12100B] font-display font-extrabold text-lg tracking-tight flex items-center justify-center gap-2.5 shadow-[0_10px_28px_rgba(0,0,0,0.45)] disabled:shadow-none transition cursor-pointer disabled:cursor-not-allowed"
+              >
+                <Play className="w-5 h-5 fill-current" aria-hidden="true" />
+                Empezar partida
+              </button>
+            </form>
+          </>
+        ) : !online?.configured ? (
+          <section
+            aria-label="Configuración de salas online"
+            className="rounded-3xl bg-[#151B17] border border-[rgba(236,231,218,0.14)] p-5 space-y-4"
+          >
+            <div className="space-y-2">
+              <h2 className="font-display text-xl font-extrabold text-[#F5F1E6]">
+                Salas online sin configurar
+              </h2>
+              <p className="text-sm text-[#B5B1A4] leading-relaxed">
+                Las salas en tiempo real necesitan conectar un proyecto de Convex. Ejecuta{' '}
+                <code className="px-1.5 py-0.5 rounded bg-[#1E2621] text-[#E5A93C] text-xs font-mono">
+                  npx convex dev
+                </code>{' '}
+                y define{' '}
+                <code className="px-1.5 py-0.5 rounded bg-[#1E2621] text-[#E5A93C] text-xs font-mono">
+                  VITE_CONVEX_URL
+                </code>{' '}
+                en <code className="text-[#F5F1E6] text-xs font-mono">.env.local</code> o en las
+                variables de entorno de Vercel.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setPlayMode('local')}
+              className="w-full min-h-[48px] px-4 py-3 rounded-2xl bg-[#E5A93C] hover:bg-[#ebb655] text-[#12100B] font-display font-extrabold text-base flex items-center justify-center gap-2 transition cursor-pointer"
+            >
+              <Smartphone className="w-4 h-4" aria-hidden="true" />
+              <span>Jugar en este móvil</span>
+            </button>
+          </section>
+        ) : (
+          <div className="space-y-6">
+            {/* Sub-tabs: Crear sala vs Unirse con código */}
+            <div
+              role="group"
+              aria-label="Acción en sala online"
+              className="grid grid-cols-2 gap-2"
+            >
               <button
                 type="button"
-                onClick={() => setConfirmClearOpen(true)}
-                aria-label="Borrar partida guardada"
-                className="min-h-[44px] min-w-[44px] rounded-xl bg-[#1E2621] hover:bg-[#27312B] border border-[rgba(236,231,218,0.10)] text-[#B5B1A4] hover:text-[#E05252] flex items-center justify-center transition cursor-pointer shrink-0"
+                aria-pressed={onlineSubTab === 'create'}
+                onClick={() => {
+                  setOnlineSubTab('create');
+                  online.clearError?.();
+                }}
+                className={`min-h-[44px] px-3 py-2.5 rounded-xl border text-sm font-bold transition cursor-pointer ${
+                  onlineSubTab === 'create'
+                    ? 'bg-[#1E2621] border-[#E5A93C] text-[#F5F1E6]'
+                    : 'bg-[#151B17] border-[rgba(236,231,218,0.10)] text-[#B5B1A4] hover:bg-[#1E2621]'
+                }`}
               >
-                <Trash2 className="w-4 h-4" aria-hidden="true" />
+                Crear sala
+              </button>
+              <button
+                type="button"
+                aria-pressed={onlineSubTab === 'join'}
+                onClick={() => {
+                  setOnlineSubTab('join');
+                  online.clearError?.();
+                }}
+                className={`min-h-[44px] px-3 py-2.5 rounded-xl border text-sm font-bold transition cursor-pointer ${
+                  onlineSubTab === 'join'
+                    ? 'bg-[#1E2621] border-[#E5A93C] text-[#F5F1E6]'
+                    : 'bg-[#151B17] border-[rgba(236,231,218,0.10)] text-[#B5B1A4] hover:bg-[#1E2621]'
+                }`}
+              >
+                Unirse con código
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={onResumeGame}
-              className="w-full min-h-[48px] py-3 px-4 rounded-xl bg-[#2D8A56] hover:bg-[#349b62] active:scale-[0.99] text-[#F5F1E6] font-bold text-base flex items-center justify-center gap-2 transition cursor-pointer"
-            >
-              <RotateCcw className="w-4 h-4" aria-hidden="true" />
-              {savedGame.phase === 'finished' ? 'Ver podio final' : 'Continuar partida'}
-            </button>
-          </section>
-        )}
-
-        {/* Deleted Backup Recovery Strip */}
-        {!savedGame && deletedBackup && (
-          <div className="rounded-2xl bg-[#151B17] border border-[rgba(236,231,218,0.12)] px-4 py-3 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-[#F5F1E6]">
-                Última partida borrada disponible
-              </p>
-              <p className="text-xs text-[#939083] tabular-nums truncate">
-                Ronda {deletedBackup.currentRound || 1} · {deletedBackup.players.length} jugadores
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onRestoreDeleted?.(deletedBackup)}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#1E2621] hover:bg-[#27312B] border border-[rgba(236,231,218,0.16)] text-[#E5A93C] font-bold text-xs shrink-0 transition cursor-pointer"
-            >
-              Recuperar última partida borrada
-            </button>
-          </div>
-        )}
-
-        {/* Setup Form */}
-        <form onSubmit={handleSubmit} className="space-y-6" noValidate>
-          {/* Drink Preset Selector */}
-          <section className="space-y-2.5">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-[#B5B1A4]">
-              Estilo de bebidas
-            </h2>
-            <div className="grid grid-cols-2 gap-2">
-              {Object.values(DRINK_PRESETS).map((preset) => {
-                const selected = drinkPreset === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => setDrinkPreset(preset.id)}
-                    className={`min-h-[68px] rounded-2xl p-3 text-left border transition flex flex-col justify-between gap-2 cursor-pointer ${
-                      selected
-                        ? 'bg-[#1E2621] border-[#E5A93C] text-[#F5F1E6]'
-                        : 'bg-[#151B17] border-[rgba(236,231,218,0.10)] text-[#B5B1A4] hover:bg-[#1E2621]'
-                    }`}
-                  >
-                    <span className={selected ? 'text-[#E5A93C]' : 'text-[#939083]'}>
-                      {renderPresetIcon(preset.id)}
-                    </span>
-                    <span className="font-bold text-sm leading-tight">{preset.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <p className="text-xs text-[#B5B1A4] bg-[#151B17] border border-[rgba(236,231,218,0.10)] rounded-xl px-3.5 py-2.5 leading-relaxed">
-              {activePreset.description}
-            </p>
-          </section>
-
-          {/* Intensity Selector */}
-          <section className="space-y-2.5">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-[#B5B1A4]">
-              Intensidad
-            </h2>
-            <div className="grid grid-cols-3 gap-2">
-              {Object.values(INTENSITY_MODES).map((mode) => {
-                const selected = modoIntensidad === mode.id;
-                const activeColor =
-                  mode.id === 'hardcore'
-                    ? 'border-[#E05252] text-[#F5F1E6]'
-                    : 'border-[#E5A93C] text-[#F5F1E6]';
-                const iconColor = selected
-                  ? mode.id === 'hardcore'
-                    ? 'text-[#E05252]'
-                    : 'text-[#E5A93C]'
-                  : 'text-[#939083]';
-
-                return (
-                  <button
-                    key={mode.id}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => setModoIntensidad(mode.id)}
-                    className={`min-h-[68px] rounded-2xl p-3 text-left border transition flex flex-col justify-between gap-2 cursor-pointer ${
-                      selected
-                        ? `bg-[#1E2621] ${activeColor}`
-                        : 'bg-[#151B17] border-[rgba(236,231,218,0.10)] text-[#B5B1A4] hover:bg-[#1E2621]'
-                    }`}
-                  >
-                    <span className={iconColor}>{renderIntensityIcon(mode.id)}</span>
-                    <span className="font-bold text-sm leading-tight">{mode.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <p className="text-xs text-[#B5B1A4] bg-[#151B17] border border-[rgba(236,231,218,0.10)] rounded-xl px-3.5 py-2.5 leading-relaxed">
-              {INTENSITY_MODES[modoIntensidad].description}
-            </p>
-          </section>
-
-          {/* End-Game Mode Selector */}
-          <section className="space-y-2.5">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-[#B5B1A4]">
-              Fin de partida
-            </h2>
-            <div className="grid grid-cols-3 gap-2">
-              {Object.values(END_GAME_MODES).map((mode) => {
-                const selected = endMode === mode.id;
-                const displayLabel = mode.id === 'infinita' ? 'Libre' : mode.shortLabel;
-                return (
-                  <button
-                    key={mode.id}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => setEndMode(mode.id)}
-                    className={`min-h-[68px] rounded-2xl p-3 text-left border transition flex flex-col justify-between gap-2 cursor-pointer ${
-                      selected
-                        ? 'bg-[#1E2621] border-[#E5A93C] text-[#F5F1E6]'
-                        : 'bg-[#151B17] border-[rgba(236,231,218,0.10)] text-[#B5B1A4] hover:bg-[#1E2621]'
-                    }`}
-                  >
-                    <span className={selected ? 'text-[#E5A93C]' : 'text-[#939083]'}>
-                      {renderEndModeIcon(mode.id)}
-                    </span>
-                    <span className="font-bold text-sm leading-tight">{displayLabel}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {endMode === 'rondas' && (
-              <div className="grid grid-cols-3 gap-2" role="group" aria-label="Número de rondas">
-                {ROUND_OPTIONS.map((rounds) => {
-                  const active = maxRounds === rounds;
-                  return (
-                    <button
-                      key={rounds}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setMaxRounds(rounds)}
-                      className={`min-h-[44px] py-2 px-3 rounded-xl border font-bold text-sm tabular-nums transition cursor-pointer ${
-                        active
-                          ? 'bg-[#E5A93C] text-[#12100B] border-[#E5A93C]'
-                          : 'bg-[#151B17] text-[#B5B1A4] border-[rgba(236,231,218,0.10)] hover:bg-[#1E2621]'
-                      }`}
-                    >
-                      {rounds} rondas
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            <p className="text-xs text-[#B5B1A4] bg-[#151B17] border border-[rgba(236,231,218,0.10)] rounded-xl px-3.5 py-2.5 leading-relaxed">
-              {END_GAME_MODES[endMode].description}
-            </p>
-          </section>
-
-          {/* Players List */}
-          <section className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#B5B1A4]">
-                <Users className="w-4 h-4 text-[#E5A93C]" aria-hidden="true" />
-                <span className="tabular-nums">Jugadores ({players.length}/8)</span>
-              </div>
-              {players.length < 8 && (
-                <button
-                  type="button"
-                  onClick={handleAddPlayer}
-                  className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1E2621] hover:bg-[#27312B] border border-[rgba(236,231,218,0.14)] text-[#E5A93C] text-xs font-bold transition cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" aria-hidden="true" />
-                  Añadir jugador
-                </button>
-              )}
-            </div>
-
-            <div className="space-y-2.5">
-              {players.map((player, idx) => {
-                const colorMeta = getColorMeta(player.colorFicha);
-                const normalizedName = player.nombre.trim().toLowerCase();
-                const isNameInvalid =
-                  validation.emptyIds.has(player.id) ||
-                  validation.duplicateNames.has(normalizedName);
-                const isColorDuplicate = validation.duplicateColors.has(player.colorFicha);
-
-                return (
-                  <div
-                    key={player.id}
-                    className={`flex items-center gap-2.5 bg-[#151B17] border rounded-2xl p-2 ${
-                      isNameInvalid || isColorDuplicate
-                        ? 'border-[#E05252]/70'
-                        : 'border-[rgba(236,231,218,0.10)]'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleCycleColor(player.id)}
-                      aria-label={`Cambiar color de ficha de ${player.nombre || `Jugador ${idx + 1}`} (${colorMeta.name})`}
-                      className="min-w-[44px] min-h-[44px] w-11 h-11 shrink-0 rounded-xl border border-white/20 flex items-center justify-center font-display font-extrabold text-sm tabular-nums transition active:scale-95 cursor-pointer"
-                      style={{
-                        backgroundColor: player.colorFicha,
-                        color: colorMeta.textColor,
-                      }}
-                    >
-                      {idx + 1}
-                    </button>
-
-                    <input
-                      type="text"
-                      value={player.nombre}
-                      onChange={(e) => handleNameChange(player.id, e.target.value)}
-                      maxLength={18}
-                      aria-label={`Nombre del jugador ${idx + 1}`}
-                      placeholder={`Jugador ${idx + 1}`}
-                      className="flex-1 min-w-0 min-h-[44px] bg-[#1E2621] border border-[rgba(236,231,218,0.12)] focus:border-[#E5A93C] focus:outline-none rounded-xl px-3.5 py-2 text-base font-semibold text-[#F5F1E6] placeholder:text-[#939083]"
-                    />
-
-                    <button
-                      type="button"
-                      disabled={players.length <= 2}
-                      onClick={() => handleRemovePlayer(player.id)}
-                      aria-label={`Eliminar a ${player.nombre || `Jugador ${idx + 1}`}`}
-                      className="min-w-[44px] min-h-[44px] rounded-xl text-[#939083] hover:text-[#E05252] hover:bg-[#E05252]/10 disabled:opacity-25 disabled:pointer-events-none flex items-center justify-center transition cursor-pointer shrink-0"
-                    >
-                      <Trash2 className="w-4 h-4" aria-hidden="true" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-
-            {validation.hasErrors ? (
+            {online.error && (
               <div
                 role="alert"
-                className="rounded-2xl bg-[#E05252]/12 border border-[#E05252]/40 p-3.5 space-y-2.5 text-xs text-[#F5F1E6]"
+                className="rounded-2xl bg-[#E05252]/12 border border-[#E05252]/40 p-3.5 flex items-start gap-2 text-xs text-[#F5F1E6]"
               >
-                <div className="flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-[#E05252] shrink-0 mt-0.5" aria-hidden="true" />
-                  <div className="space-y-1">
-                    {validation.emptyIds.size > 0 && (
-                      <p>Todos los jugadores deben tener un nombre.</p>
-                    )}
-                    {validation.duplicateNames.size > 0 && (
-                      <p>Hay nombres de jugador repetidos. Cámbialos para evitar confusiones.</p>
-                    )}
-                    {validation.duplicateColors.size > 0 && (
-                      <p>Hay fichas con el mismo color. Cada jugador debe llevar un color único.</p>
-                    )}
-                  </div>
-                </div>
-                {validation.duplicateColors.size > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleFixDuplicateColors}
-                    className="min-h-[44px] w-full px-3.5 py-2 rounded-xl bg-[#1E2621] hover:bg-[#27312B] border border-[rgba(236,231,218,0.20)] text-[#E5A93C] font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
-                  >
-                    <Palette className="w-4 h-4" aria-hidden="true" />
-                    Corregir colores automáticamente
-                  </button>
-                )}
+                <AlertCircle className="w-4 h-4 text-[#E05252] shrink-0 mt-0.5" aria-hidden="true" />
+                <p className="leading-relaxed">{online.error}</p>
               </div>
-            ) : (
-              <p className="text-xs text-[#939083] text-center">
-                Toca el número de color de cada jugador para cambiar su ficha.
-              </p>
             )}
-          </section>
 
-          <button
-            type="submit"
-            disabled={validation.hasErrors || players.length < 2}
-            className="w-full min-h-[52px] py-3.5 px-6 rounded-2xl bg-[#E5A93C] hover:bg-[#ebb655] disabled:bg-[#1E2621] disabled:text-[#939083] active:scale-[0.99] text-[#12100B] font-display font-extrabold text-lg tracking-tight flex items-center justify-center gap-2.5 shadow-[0_10px_28px_rgba(0,0,0,0.45)] disabled:shadow-none transition cursor-pointer disabled:cursor-not-allowed"
-          >
-            <Play className="w-5 h-5 fill-current" aria-hidden="true" />
-            Empezar partida
-          </button>
-        </form>
+            {onlineSubTab === 'join' ? (
+              <form onSubmit={handleJoinSubmit} className="space-y-5" noValidate>
+                <section className="rounded-3xl bg-[#151B17] border border-[rgba(236,231,218,0.12)] p-4 space-y-4">
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="join-room-code"
+                      className="block text-xs font-bold uppercase tracking-wider text-[#B5B1A4]"
+                    >
+                      Código de sala
+                    </label>
+                    <input
+                      id="join-room-code"
+                      type="text"
+                      value={joinCode}
+                      onChange={(e) => {
+                        setJoinCode(normalizeRoomCodeInput(e.target.value));
+                        online.clearError?.();
+                      }}
+                      maxLength={4}
+                      autoCapitalize="characters"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      placeholder="ABCD"
+                      className="w-full min-h-[52px] bg-[#1E2621] border border-[rgba(236,231,218,0.14)] focus:border-[#E5A93C] focus:outline-none rounded-xl px-4 py-2.5 text-center font-display text-base font-extrabold uppercase tracking-[0.2em] text-[#E5A93C] placeholder:text-[#939083]/50"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="join-player-name"
+                      className="block text-xs font-bold uppercase tracking-wider text-[#B5B1A4]"
+                    >
+                      Tu nombre
+                    </label>
+                    <input
+                      id="join-player-name"
+                      type="text"
+                      value={onlineName}
+                      onChange={(e) => {
+                        setOnlineName(e.target.value);
+                        online.clearError?.();
+                      }}
+                      maxLength={18}
+                      placeholder="Ej. Santy"
+                      className="w-full min-h-[44px] bg-[#1E2621] border border-[rgba(236,231,218,0.14)] focus:border-[#E5A93C] focus:outline-none rounded-xl px-3.5 py-2 text-base font-semibold text-[#F5F1E6] placeholder:text-[#939083]"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <span className="block text-xs font-bold uppercase tracking-wider text-[#B5B1A4]">
+                      Color de ficha
+                    </span>
+                    <TokenColorPicker
+                      selectedColor={onlineColor}
+                      onSelect={setOnlineColor}
+                      disabled={online.busy}
+                    />
+                  </div>
+                </section>
+
+                <button
+                  type="submit"
+                  disabled={!canJoinSubmit}
+                  className="w-full min-h-[52px] py-3.5 px-6 rounded-2xl bg-[#E5A93C] hover:bg-[#ebb655] disabled:bg-[#1E2621] disabled:text-[#939083] active:scale-[0.99] text-[#12100B] font-display font-extrabold text-lg tracking-tight flex items-center justify-center gap-2.5 shadow-[0_10px_28px_rgba(0,0,0,0.45)] disabled:shadow-none transition cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <LogIn className="w-5 h-5" aria-hidden="true" />
+                  <span>{online.busy ? 'Entrando...' : 'Entrar a la sala'}</span>
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleCreateSubmit} className="space-y-6" noValidate>
+                <section className="rounded-3xl bg-[#151B17] border border-[rgba(236,231,218,0.12)] p-4 space-y-4">
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="create-player-name"
+                      className="block text-xs font-bold uppercase tracking-wider text-[#B5B1A4]"
+                    >
+                      Tu nombre
+                    </label>
+                    <input
+                      id="create-player-name"
+                      type="text"
+                      value={onlineName}
+                      onChange={(e) => {
+                        setOnlineName(e.target.value);
+                        online.clearError?.();
+                      }}
+                      maxLength={18}
+                      placeholder="Ej. Santy"
+                      className="w-full min-h-[44px] bg-[#1E2621] border border-[rgba(236,231,218,0.14)] focus:border-[#E5A93C] focus:outline-none rounded-xl px-3.5 py-2 text-base font-semibold text-[#F5F1E6] placeholder:text-[#939083]"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <span className="block text-xs font-bold uppercase tracking-wider text-[#B5B1A4]">
+                      Color de ficha
+                    </span>
+                    <TokenColorPicker
+                      selectedColor={onlineColor}
+                      onSelect={setOnlineColor}
+                      disabled={online.busy}
+                    />
+                  </div>
+                </section>
+
+                <GameConfigSelectors
+                  diceMode={onlineDiceMode}
+                  drinkPreset={onlineDrinkPreset}
+                  modoIntensidad={onlineIntensity}
+                  endMode={onlineEndMode}
+                  maxRounds={onlineMaxRounds}
+                  disabled={online.busy}
+                  onChangeDiceMode={setOnlineDiceMode}
+                  onChangeDrinkPreset={setOnlineDrinkPreset}
+                  onChangeIntensity={setOnlineIntensity}
+                  onChangeEndMode={setOnlineEndMode}
+                  onChangeMaxRounds={setOnlineMaxRounds}
+                />
+
+                <button
+                  type="submit"
+                  disabled={!canCreateSubmit}
+                  className="w-full min-h-[52px] py-3.5 px-6 rounded-2xl bg-[#E5A93C] hover:bg-[#ebb655] disabled:bg-[#1E2621] disabled:text-[#939083] active:scale-[0.99] text-[#12100B] font-display font-extrabold text-lg tracking-tight flex items-center justify-center gap-2.5 shadow-[0_10px_28px_rgba(0,0,0,0.45)] disabled:shadow-none transition cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <QrCode className="w-5 h-5" aria-hidden="true" />
+                  <span>{online.busy ? 'Creando sala...' : 'Crear sala y obtener QR'}</span>
+                </button>
+              </form>
+            )}
+          </div>
+        )}
       </div>
 
       <ConfirmDialog
