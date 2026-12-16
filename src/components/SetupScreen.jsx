@@ -20,6 +20,7 @@ import {
 } from '../data/boardData';
 import { loadDeletedBackup } from '../utils/storage';
 import ConfirmDialog from './ConfirmDialog';
+import FeedbackButton from './FeedbackButton';
 import GameConfigSelectors, { TokenColorPicker } from './GameConfigSelectors';
 import {
   BrandEmblem,
@@ -732,6 +733,10 @@ export default function SetupScreen({
             )}
           </div>
         )}
+
+        <footer className="pt-2">
+          <FeedbackButton variant="subtle" />
+        </footer>
       </div>
 
       <ConfirmDialog

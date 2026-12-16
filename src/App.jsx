@@ -55,6 +55,7 @@ import { usePwaUpdate } from './hooks/usePwaUpdate';
 import { useWakeLock } from './hooks/useWakeLock';
 import ConfirmDialog from './components/ConfirmDialog';
 import DiceControlPanel from './components/DiceControlPanel';
+import FeedbackButton from './components/FeedbackButton';
 import ModalShell from './components/ModalShell';
 import ResolutionModal from './components/ResolutionModal';
 import SetupScreen from './components/SetupScreen';
@@ -1305,6 +1306,8 @@ export default function App({ online = null }) {
                       : 'Desactivada'}
               </span>
             </button>
+
+            <FeedbackButton variant="menu" onAction={() => haptics.tap()} />
           </div>
 
           {/* Session Actions */}

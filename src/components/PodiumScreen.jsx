@@ -20,6 +20,7 @@ import {
 } from '../data/boardData';
 import { formatDrink } from '../utils/drinkEngine';
 import { computeFinalPodium } from '../utils/gameEngine';
+import FeedbackButton from './FeedbackButton';
 import {
   ChupitoIcon,
   DrinkIconByType,
@@ -440,6 +441,10 @@ export default function PodiumScreen({
             </button>
           </div>
         )}
+
+        <div className="pt-1">
+          <FeedbackButton variant="card" />
+        </div>
       </div>
     </div>
   );
