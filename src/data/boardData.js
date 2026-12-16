@@ -141,17 +141,6 @@ export const DRINK_PRESETS = {
       chupitos: { singular: 'Hidalgo', plural: 'Hidalgos', emoji: '🍻' },
     },
   },
-  sin_alcohol: {
-    id: 'sin_alcohol',
-    label: 'Sin alcohol',
-    emoji: '🎯',
-    description: 'Sustituye las bebidas por mini-retos, retos y grandes pruebas.',
-    units: {
-      tragos: { singular: 'Mini-reto', plural: 'Mini-retos', emoji: '⚡' },
-      mediosVasos: { singular: 'Reto', plural: 'Retos', emoji: '🎯' },
-      chupitos: { singular: 'Gran prueba', plural: 'Grandes pruebas', emoji: '🏆' },
-    },
-  },
 };
 
 export const INTENSITY_MODES = {

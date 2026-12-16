@@ -1,6 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
 import {
-  Award,
   Clock,
   Feather,
   Flame,
@@ -37,7 +36,6 @@ function getColorMeta(hex) {
 
 function renderPresetIcon(presetId) {
   if (presetId === 'cerveza') return <MedioVasoIcon className="w-5 h-5" />;
-  if (presetId === 'sin_alcohol') return <Award className="w-5 h-5" aria-hidden="true" />;
   return <TragoIcon className="w-5 h-5" />;
 }
 
@@ -292,7 +290,7 @@ export default function SetupScreen({
             <h2 className="text-xs font-bold uppercase tracking-wider text-[#B5B1A4]">
               Estilo de bebidas
             </h2>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               {Object.values(DRINK_PRESETS).map((preset) => {
                 const selected = drinkPreset === preset.id;
                 return (

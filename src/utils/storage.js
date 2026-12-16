@@ -1,3 +1,5 @@
+import { DRINK_PRESETS } from '../data/boardData.js';
+
 export const SCHEMA_VERSION = 2;
 export const STORAGE_KEY = 'el_bebepoly_state_v1';
 export const DELETED_BACKUP_KEY = 'bebepoly_last_deleted_v1';
@@ -44,7 +46,8 @@ export function validateGameState(parsed) {
     abandonedPlayerId: null,
     ...parsed,
     schemaVersion: SCHEMA_VERSION,
-    drinkPreset: parsed.drinkPreset || 'clasico',
+    drinkPreset:
+      parsed.drinkPreset && DRINK_PRESETS[parsed.drinkPreset] ? parsed.drinkPreset : 'clasico',
   };
 }
 

@@ -78,7 +78,7 @@ describe('drinkEngine', () => {
     expect(applyIntensity(base, 'hardcore', { isRentOrCard: false })).toEqual(base);
   });
 
-  it('formats drinks across all 3 presets (clasico, cerveza, sin_alcohol)', () => {
+  it('formats drinks across presets (clasico, cerveza) and falls back to clasico', () => {
     const single = { tragos: 1, mediosVasos: 1, chupitos: 1 };
     const multi = { tragos: 2, mediosVasos: 2, chupitos: 2 };
 
@@ -96,15 +96,8 @@ describe('drinkEngine', () => {
       '2 Hidalgos + 2 Medios vasos + 2 Sorbos'
     );
 
-    expect(formatDrink(single, 'sin_alcohol', { withEmoji: false })).toBe(
-      '1 Gran prueba + 1 Reto + 1 Mini-reto'
-    );
-    expect(formatDrink(multi, 'sin_alcohol', { withEmoji: false })).toBe(
-      '2 Grandes pruebas + 2 Retos + 2 Mini-retos'
-    );
-
     expect(formatDrink(emptyDrink(), 'clasico')).toBe('✨ Nada');
-    expect(DRINK_PRESETS.clasico && DRINK_PRESETS.cerveza && DRINK_PRESETS.sin_alcohol).toBeTruthy();
+    expect(Object.keys(DRINK_PRESETS)).toEqual(['clasico', 'cerveza']);
   });
 
   it('formatTileDrink combines toDrinkAmount, applyIntensity and formatDrink', () => {
@@ -113,11 +106,11 @@ describe('drinkEngine', () => {
       formatTileDrink(tile39.rent[2], 'suave', 'cerveza', { isRentOrCard: true, withEmoji: false })
     ).toBe('2 Medios vasos');
     expect(
-      formatTileDrink(tile39.rent[2], 'hardcore', 'sin_alcohol', {
+      formatTileDrink(tile39.rent[2], 'hardcore', 'clasico', {
         isRentOrCard: true,
         withEmoji: false,
       })
-    ).toBe('2 Grandes pruebas + 2 Retos');
+    ).toBe('2 Chupitos + 2 Medios vasos');
   });
 });
 
@@ -162,8 +155,8 @@ describe('boardData & cardsData integrity', () => {
     expect(c1Hardcore.badgeText).toContain('x2');
     expect(c1Hardcore.effectiveSummary).toContain('10 Sorbos');
 
-    const c5Suave = getCardEffectiveDetails(c5, 'suave', 'sin_alcohol');
-    expect(c5Suave.effectiveSummary).toContain('1 Reto');
+    const c5Suave = getCardEffectiveDetails(c5, 'suave', 'clasico');
+    expect(c5Suave.effectiveSummary).toContain('1 Medio vaso');
 
     expect(c4.text).toContain('hasta tu próximo turno');
     expect(CARDS_DATA.suerte).toHaveLength(12);
