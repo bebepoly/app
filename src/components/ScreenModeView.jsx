@@ -65,6 +65,21 @@ function isEditableElement(target) {
   return Boolean(target.isContentEditable);
 }
 
+function getFullscreenElement() {
+  if (typeof document === 'undefined') return null;
+  return document.fullscreenElement || document.webkitFullscreenElement || null;
+}
+
+function isFullscreenSupported() {
+  if (typeof document === 'undefined') return false;
+  const root = document.documentElement;
+  const hasRequest = Boolean(root?.requestFullscreen || root?.webkitRequestFullscreen);
+  if (!hasRequest) return false;
+  if (typeof document.fullscreenEnabled === 'boolean') return document.fullscreenEnabled;
+  if (typeof document.webkitFullscreenEnabled === 'boolean') return document.webkitFullscreenEnabled;
+  return true;
+}
+
 const MEDALS = ['🥇', '🥈', '🥉'];
 
 export default function ScreenModeView({ online }) {
@@ -72,9 +87,7 @@ export default function ScreenModeView({ online }) {
   const session = online?.session;
   const isScreenHost = Boolean(online?.isScreenHost);
 
-  const [isFullscreen, setIsFullscreen] = useState(() =>
-    typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
-  );
+  const [isFullscreen, setIsFullscreen] = useState(() => Boolean(getFullscreenElement()));
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
   const [confirmFinishOpen, setConfirmFinishOpen] = useState(false);
@@ -87,8 +100,7 @@ export default function ScreenModeView({ online }) {
   const lastSeenLogIdRef = useRef(null);
   const toastTimerRef = useRef(null);
 
-  const canFullscreen =
-    typeof document !== 'undefined' && Boolean(document.fullscreenEnabled);
+  const canFullscreen = isFullscreenSupported();
 
   // Automatic wake lock for PC/TV display with clean unmount & visibilitychange recovery
   useWakeLock(true);
@@ -107,19 +119,32 @@ export default function ScreenModeView({ online }) {
   useEffect(() => {
     if (typeof document === 'undefined') return undefined;
     const handleFullscreenChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      setIsFullscreen(Boolean(getFullscreenElement()));
     };
     document.addEventListener('fullscreenchange', handleFullscreenChange);
-    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      document.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
+    };
   }, []);
 
   const toggleFullscreen = useCallback(async () => {
-    if (!canFullscreen) return;
+    if (!canFullscreen || typeof document === 'undefined') return;
     try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
+      if (getFullscreenElement()) {
+        if (document.exitFullscreen) {
+          await document.exitFullscreen();
+        } else if (document.webkitExitFullscreen) {
+          await document.webkitExitFullscreen();
+        }
       } else {
-        await document.documentElement.requestFullscreen();
+        const root = document.documentElement;
+        if (root?.requestFullscreen) {
+          await root.requestFullscreen();
+        } else if (root?.webkitRequestFullscreen) {
+          await root.webkitRequestFullscreen();
+        }
       }
     } catch {
       // Ignore fullscreen denial on restricted browsers/TVs
