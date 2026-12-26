@@ -18,7 +18,7 @@ import {
   INTENSITY_MODES,
   PLAYER_COLORS,
 } from '../data/boardData';
-import { formatDrink } from '../utils/drinkEngine';
+import { formatDrink, getLoserPunishmentDrink } from '../utils/drinkEngine';
 import { computeFinalPodium } from '../utils/gameEngine';
 import FeedbackButton from './FeedbackButton';
 import {
@@ -70,11 +70,11 @@ export default function PodiumScreen({
   const punishmentLabel = useMemo(
     () =>
       formatDrink(
-        { tragos: 0, mediosVasos: 0, chupitos: 2 },
+        getLoserPunishmentDrink(gameState.modoIntensidad, drinkPreset),
         drinkPreset,
         { withEmoji: false }
       ),
-    [drinkPreset]
+    [gameState.modoIntensidad, drinkPreset]
   );
 
   const finishSubtitle =
@@ -363,6 +363,11 @@ export default function PodiumScreen({
                       <p className="text-xs text-[#939083] tabular-nums">
                         {entry.propiedadesCount} prop · {entry.garitos}G · {entry.discotecas}D ·{' '}
                         {entry.tragosRepartidos} rep
+                        {(entry.player.estadisticas?.retosCompletados || 0) > 0
+                          ? ` · 🎲 ${entry.player.estadisticas.retosCompletados} ${
+                              entry.player.estadisticas.retosCompletados === 1 ? 'reto' : 'retos'
+                            }`
+                          : ''}
                       </p>
                     </div>
                   </div>

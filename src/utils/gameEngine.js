@@ -7,14 +7,24 @@ import {
   getGroupTileIds,
   getNearestStationAhead,
 } from '../data/boardData.js';
-import { CARDS_DATA, shuffleIds, getCardById } from '../data/cardsData.js';
+import {
+  getCardById,
+  getDeckCardsForMode,
+  getRentChallengeById,
+  shuffleIds,
+  shuffleRentChallengeIds,
+} from '../data/cardsData.js';
 import {
   applyIntensity,
   emptyDrink,
   formatDrink,
   getDrinkAlcoholPoints,
+  getJailBailDrink,
+  getJailFailDrink,
   getPropertyBuyPoints,
+  getSalidaRewardTragos,
   multiplyDrink,
+  scaleCardTragos,
   toDrinkAmount,
 } from './drinkEngine.js';
 import {
@@ -116,6 +126,7 @@ export function createNewGame(
       chupitos: 0,
       alcoholPts: 0,
       tragosRepartidos: 0,
+      retosCompletados: 0,
       propiedadesCompradas: 0,
       vecesCarcel: 0,
     },
@@ -149,8 +160,9 @@ export function createNewGame(
     ultimoAvisoDobles: false,
     boteParking: 0,
     propertyStates: createInitialPropertyStates(),
-    suerteDeck: shuffleIds(CARDS_DATA.suerte),
-    comunidadDeck: shuffleIds(CARDS_DATA.comunidad),
+    suerteDeck: shuffleIds(getDeckCardsForMode('suerte', modoIntensidad)),
+    comunidadDeck: shuffleIds(getDeckCardsForMode('comunidad', modoIntensidad)),
+    rentChallengeDeck: shuffleRentChallengeIds(),
     turnCount: 1,
     modalQueue: [],
     logs: [
@@ -321,7 +333,8 @@ export function getUpgradeEligibility(state, playerId, tileId) {
   }
 
   const drink = applyIntensity(toDrinkAmount(tile.upgradeCost), state.modoIntensidad, {
-    isRentOrCard: false,
+    context: 'upgrade',
+    drinkPreset: state.drinkPreset,
   });
 
   return {
@@ -381,12 +394,19 @@ export function calculateTileRent(state, tile, rollValue = 7, extraMultiplier = 
   }
 
   if (state.modoIntensidad === 'hardcore') {
-    details.push('Modo Hardcore: x2');
-  } else if (state.modoIntensidad === 'suave' && drink.chupitos > 0) {
-    details.push('Modo Suave: Chupitos → Medios vasos');
+    details.push('Modo Hardcore: reforzado');
+  } else if (state.modoIntensidad === 'suave') {
+    if (preset === 'cerveza' && drink.chupitos > 0) {
+      details.push('Modo Suave: Hidalgos → Medios vasos');
+    } else if (preset !== 'cerveza' && (drink.mediosVasos > 0 || drink.chupitos > 0)) {
+      details.push('Modo Suave: adaptado a tragos');
+    }
   }
 
-  drink = applyIntensity(drink, state.modoIntensidad, { isRentOrCard: true });
+  drink = applyIntensity(drink, state.modoIntensidad, {
+    context: 'rent',
+    drinkPreset: preset,
+  });
 
   return { drink, details };
 }
@@ -395,7 +415,7 @@ export function drawCard(state, deckName) {
   const deckKey = deckName === 'suerte' ? 'suerteDeck' : 'comunidadDeck';
   let deck = [...(state[deckKey] || [])];
   if (deck.length === 0) {
-    let sourceCards = CARDS_DATA[deckName];
+    let sourceCards = getDeckCardsForMode(deckName, state.modoIntensidad);
     if (deckName === 'suerte') {
       const someoneHoldsJailFree = (state.players || []).some(
         (p) => p.id !== state.abandonedPlayerId && (p.cartasSalirCarcel || 0) > 0
@@ -413,6 +433,30 @@ export function drawCard(state, deckName) {
     state: {
       ...state,
       [deckKey]: rest,
+    },
+  };
+}
+
+export function drawRentChallenge(state, tier = 'suave') {
+  let deck =
+    Array.isArray(state.rentChallengeDeck) && state.rentChallengeDeck.length > 0
+      ? [...state.rentChallengeDeck]
+      : shuffleRentChallengeIds();
+
+  let pickedIdx = deck.findIndex((id) => getRentChallengeById(id)?.tier === tier);
+  if (pickedIdx === -1) {
+    pickedIdx = 0;
+  }
+
+  const pickedId = deck[pickedIdx];
+  const challenge = getRentChallengeById(pickedId);
+  deck.splice(pickedIdx, 1);
+
+  return {
+    challenge,
+    state: {
+      ...state,
+      rentChallengeDeck: deck,
     },
   };
 }
@@ -450,16 +494,17 @@ export function buildTileModal(state, tileId, rollValue, extraMultiplier = 1, ba
   const preset = state.drinkPreset || 'clasico';
 
   if (tile.type === 'salida') {
+    const exactReward = getSalidaRewardTragos(true, state.modoIntensidad, preset);
     return {
       state,
       modals: [
         withModalId({
           kind: 'distribute',
           title: '🏁 ¡CAÍSTE EN LA SALIDA!',
-          subtitle: 'Barra Libre: reparte 4 tragos entre quien quieras.',
+          subtitle: `Barra Libre: reparte ${exactReward} tragos entre quien quieras.`,
           sourcePlayerId: currentPlayer.id,
           drinkType: 'trago',
-          amount: 4,
+          amount: exactReward,
           mode: 'free',
           banner,
         }),
@@ -536,7 +581,10 @@ export function buildTileModal(state, tileId, rollValue, extraMultiplier = 1, ba
 
   if (tile.type === 'impuesto') {
     const rawDrink = toDrinkAmount(tile.drinkPenalty);
-    const finalDrink = applyIntensity(rawDrink, state.modoIntensidad, { isRentOrCard: false });
+    const finalDrink = applyIntensity(rawDrink, state.modoIntensidad, {
+      context: 'tax',
+      drinkPreset: preset,
+    });
     return {
       state,
       modals: [
@@ -581,7 +629,8 @@ export function buildTileModal(state, tileId, rollValue, extraMultiplier = 1, ba
   const owner = propState?.ownerId ? getPlayerById(state, propState.ownerId) : null;
   if (!propState?.ownerId || !owner) {
     const buyDrink = applyIntensity(toDrinkAmount(tile.buyCost), state.modoIntensidad, {
-      isRentOrCard: false,
+      context: 'buy',
+      drinkPreset: preset,
     });
     return {
       state,
@@ -666,8 +715,16 @@ export function buildTileModal(state, tileId, rollValue, extraMultiplier = 1, ba
   }
 
   const { drink, details } = calculateTileRent(state, tile, rollValue, extraMultiplier);
+  let nextState = state;
+  let rentChallenge = null;
+  if (state.modoIntensidad === 'suave') {
+    const tier = getDrinkAlcoholPoints(drink) >= 3 ? 'picante' : 'suave';
+    const drawn = drawRentChallenge(state, tier);
+    nextState = drawn.state;
+    rentChallenge = drawn.challenge;
+  }
   return {
-    state,
+    state: nextState,
     modals: [
       withModalId({
         kind: 'rent',
@@ -675,6 +732,7 @@ export function buildTileModal(state, tileId, rollValue, extraMultiplier = 1, ba
         ownerId: owner.id,
         drink,
         details,
+        rentChallenge,
         banner,
       }),
     ],
@@ -734,9 +792,11 @@ export function submitPhysicalDiceRoll(state, valorTirada, esDobles) {
     // Failed doubles in jail
     const nextAttempts = player.turnosEnCarcel + 1;
     if (nextAttempts >= 3) {
-      // 3rd failed turn -> drinks medio vaso, freed, advances last roll, ends turn
+      // 3rd failed turn -> drinks jail fail penalty, freed, advances last roll, ends turn
       const newPos = (10 + valorTirada) % 40;
-      const penalty = { tragos: 0, mediosVasos: 1, chupitos: 0 };
+      const preset = state.drinkPreset || 'clasico';
+      const penalty = getJailFailDrink(state.modoIntensidad, preset);
+      const penaltyLabel = formatDrink(penalty, preset);
       next = {
         ...next,
         doblesConsecutivos: 0,
@@ -748,7 +808,7 @@ export function submitPhysicalDiceRoll(state, valorTirada, esDobles) {
       next = recordPlayerDrink(next, player.id, penalty);
       next = addLog(
         next,
-        `🥤 ${player.nombre} falló 3 turnos en la Cárcel: bebe medio vaso, sale y avanza a ${BOARD_TILES[newPos].name}.`,
+        `🥤 ${player.nombre} falló 3 turnos en la Cárcel: bebe ${penaltyLabel}, sale y avanza a ${BOARD_TILES[newPos].name}.`,
         'jail'
       );
       const built = buildTileModal(
@@ -756,7 +816,7 @@ export function submitPhysicalDiceRoll(state, valorTirada, esDobles) {
         newPos,
         valorTirada,
         1,
-        '🥤 3.er intento fallido: bebes Medio Vaso, sales libre y avanzas'
+        `🥤 3.er intento fallido: bebes ${penaltyLabel}, sales libre y avanzas`
       );
       return {
         ...built.state,
@@ -773,6 +833,11 @@ export function submitPhysicalDiceRoll(state, valorTirada, esDobles) {
         p.id === player.id ? { ...p, turnosEnCarcel: nextAttempts } : p
       ),
     };
+    const preset = state.drinkPreset || 'clasico';
+    const failPenaltyLabel = formatDrink(
+      getJailFailDrink(state.modoIntensidad, preset),
+      preset
+    );
     next = addLog(
       next,
       `⛓️ ${player.nombre} sacó ${valorTirada} sin dobles y sigue en el Calabozo (intento ${nextAttempts}/3).`,
@@ -785,7 +850,7 @@ export function submitPhysicalDiceRoll(state, valorTirada, esDobles) {
           kind: 'info',
           tileId: 10,
           title: '⛓️ Sigues en el Calabozo',
-          description: `Sacaste ${valorTirada} sin dobles (intento ${nextAttempts} de 3). Si fallas el 3.er turno beberás medio vaso para salir.`,
+          description: `Sacaste ${valorTirada} sin dobles (intento ${nextAttempts} de 3). Si fallas el 3.er turno beberás ${failPenaltyLabel} para salir.`,
           accent: 'rose',
         }),
       ],
@@ -836,15 +901,16 @@ export function submitPhysicalDiceRoll(state, valorTirada, esDobles) {
 
   const modals = [];
   if (passedGoWithoutLanding) {
-    next = addLog(next, `🏁 ${player.nombre} pasó por Salida y reparte 3 tragos.`, 'drink');
+    const passReward = getSalidaRewardTragos(false, state.modoIntensidad, state.drinkPreset);
+    next = addLog(next, `🏁 ${player.nombre} pasó por Salida y reparte ${passReward} tragos.`, 'drink');
     modals.push(
       withModalId({
         kind: 'distribute',
         title: '🏁 ¡PASASTE POR SALIDA!',
-        subtitle: 'Reparte 3 tragos entre quien tú elijas antes de resolver tu casilla.',
+        subtitle: `Reparte ${passReward} tragos entre quien tú elijas antes de resolver tu casilla.`,
         sourcePlayerId: player.id,
         drinkType: 'trago',
-        amount: 3,
+        amount: passReward,
         mode: 'free',
       })
     );
@@ -864,7 +930,7 @@ export function payBailBeforeRoll(state) {
   if (!player.enCarcel) return state;
 
   const preset = state.drinkPreset || 'clasico';
-  const bailDrink = { tragos: 3, mediosVasos: 0, chupitos: 0 };
+  const bailDrink = getJailBailDrink(state.modoIntensidad, preset);
   let next = recordPlayerDrink(state, player.id, bailDrink);
   next = {
     ...next,
@@ -1149,11 +1215,39 @@ export function upgradePropertyManually(state, tileId) {
   return next;
 }
 
-export function resolvePayRent(state, tileId, ownerId, drink) {
+export function resolvePayRent(state, tileId, ownerId, drink, { paymentMode = 'drink' } = {}) {
   const player = state.players[state.currentPlayerIndex];
   const owner = getPlayerById(state, ownerId);
   const tile = BOARD_TILES[tileId];
   const preset = state.drinkPreset || 'clasico';
+  const activeModal = state.modalQueue?.[0] || null;
+
+  if (
+    paymentMode === 'challenge' &&
+    state.modoIntensidad === 'suave' &&
+    activeModal?.rentChallenge
+  ) {
+    let next = {
+      ...state,
+      players: state.players.map((p) =>
+        p.id === player.id
+          ? {
+              ...p,
+              estadisticas: {
+                ...p.estadisticas,
+                retosCompletados: (p.estadisticas?.retosCompletados || 0) + 1,
+              },
+            }
+          : p
+      ),
+    };
+    next = addLog(
+      next,
+      `🎲 ${player.nombre} pagó el alquiler de ${tile.name} (de ${owner?.nombre}) cumpliendo el reto: "${activeModal.rentChallenge.title}".`,
+      'card'
+    );
+    return advanceModalOrTurn(next);
+  }
 
   let next = recordPlayerDrink(state, player.id, drink);
   next = addLog(
@@ -1196,13 +1290,25 @@ export function resolveDistributeDrinks(state, modal, allocations) {
     if (!target) continue;
 
     let drink = emptyDrink();
-    if (modal.drinkType === 'medio_vaso') {
+    if (modal.unitDrink) {
+      drink = multiplyDrink(modal.unitDrink, count);
+    } else if (modal.alreadyScaled) {
+      if (modal.drinkType === 'medio_vaso') {
+        drink = { tragos: 0, mediosVasos: count, chupitos: 0 };
+      } else if (modal.drinkType === 'chupito') {
+        drink = { tragos: 0, mediosVasos: 0, chupitos: count };
+      } else {
+        drink = { tragos: count, mediosVasos: 0, chupitos: 0 };
+      }
+    } else if (modal.drinkType === 'medio_vaso') {
       drink = applyIntensity({ tragos: 0, mediosVasos: count, chupitos: 0 }, next.modoIntensidad, {
-        isRentOrCard: false,
+        isRentOrCard: Boolean(modal.isRentOrCard),
+        drinkPreset: preset,
       });
     } else if (modal.drinkType === 'chupito') {
       drink = applyIntensity({ tragos: 0, mediosVasos: 0, chupitos: count }, next.modoIntensidad, {
-        isRentOrCard: false,
+        isRentOrCard: Boolean(modal.isRentOrCard),
+        drinkPreset: preset,
       });
     } else {
       drink = { tragos: count, mediosVasos: 0, chupitos: 0 };
@@ -1272,8 +1378,7 @@ export function resolveCardAction(state, modal, payload = {}) {
   const { card, rollValue = 7 } = modal;
   const player = state.players[state.currentPlayerIndex];
   const preset = state.drinkPreset || 'clasico';
-  const isHardcore = state.modoIntensidad === 'hardcore';
-  const cardMult = isHardcore ? 2 : 1;
+  const intensity = state.modoIntensidad;
 
   let next = addLog(
     state,
@@ -1300,12 +1405,12 @@ export function resolveCardAction(state, modal, payload = {}) {
         ),
       };
       if (targetPos === 0) {
-        const reward = (card.rewardDrinks || 4) * cardMult;
+        const reward = scaleCardTragos(card.rewardDrinks || 4, intensity, preset);
         return enqueueAndAdvance(next, [
           withModalId({
             kind: 'distribute',
             title: '🏁 Avanzas hasta la Salida',
-            subtitle: `Reparte ${reward} tragos entre quien quieras.${isHardcore ? ' (x2 Hardcore)' : ''}`,
+            subtitle: `Reparte ${reward} tragos entre quien quieras.${intensity === 'hardcore' ? ' (Hardcore)' : ''}`,
             sourcePlayerId: player.id,
             drinkType: 'trago',
             amount: reward,
@@ -1324,7 +1429,7 @@ export function resolveCardAction(state, modal, payload = {}) {
 
     case 'DRINK_PER_PROPERTY': {
       const count = player.propiedades.length;
-      const total = count * card.amount * cardMult;
+      const total = count > 0 ? scaleCardTragos(count * card.amount, intensity, preset) : 0;
       if (total > 0) {
         const drink = { tragos: total, mediosVasos: 0, chupitos: 0 };
         next = recordPlayerDrink(next, player.id, drink);
@@ -1340,17 +1445,49 @@ export function resolveCardAction(state, modal, payload = {}) {
     }
 
     case 'DISTRIBUTE_DRINK': {
-      const amt = (card.amount || 1) * cardMult;
-      const drinkType = card.drinkType === 'medio_vaso' ? 'medio_vaso' : 'trago';
-      const formatted = formatDrink(
-        applyIntensity(
-          drinkType === 'medio_vaso'
-            ? { tragos: 0, mediosVasos: amt, chupitos: 0 }
-            : { tragos: amt, mediosVasos: 0, chupitos: 0 },
-          next.modoIntensidad
-        ),
-        preset
-      );
+      const rawDrink =
+        card.drinkType === 'medio_vaso'
+          ? { tragos: 0, mediosVasos: card.amount || 1, chupitos: 0 }
+          : { tragos: card.amount || 1, mediosVasos: 0, chupitos: 0 };
+      const effectiveDrink = applyIntensity(rawDrink, intensity, {
+        isRentOrCard: true,
+        drinkPreset: preset,
+      });
+      const nonZeroUnits = [
+        effectiveDrink.chupitos > 0,
+        effectiveDrink.mediosVasos > 0,
+        effectiveDrink.tragos > 0,
+      ].filter(Boolean).length;
+      const formatted = formatDrink(effectiveDrink, preset);
+
+      if (nonZeroUnits > 1) {
+        return enqueueAndAdvance(next, [
+          withModalId({
+            kind: 'distribute',
+            title: `🃏 ${card.title}`,
+            subtitle: `Elige a quién mandarle ${formatted}.`,
+            sourcePlayerId: player.id,
+            drinkType: 'medio_vaso',
+            amount: 1,
+            unitDrink: effectiveDrink,
+            alreadyScaled: true,
+            mode: 'single_target',
+          }),
+        ]);
+      }
+
+      const drinkType =
+        effectiveDrink.chupitos > 0
+          ? 'chupito'
+          : effectiveDrink.mediosVasos > 0
+            ? 'medio_vaso'
+            : 'trago';
+      const amt =
+        drinkType === 'chupito'
+          ? effectiveDrink.chupitos
+          : drinkType === 'medio_vaso'
+            ? effectiveDrink.mediosVasos
+            : effectiveDrink.tragos;
       return enqueueAndAdvance(next, [
         withModalId({
           kind: 'distribute',
@@ -1359,33 +1496,42 @@ export function resolveCardAction(state, modal, payload = {}) {
           sourcePlayerId: player.id,
           drinkType,
           amount: amt,
+          alreadyScaled: true,
           mode: 'single_target',
         }),
       ]);
     }
 
     case 'DISTRIBUTE_TRAGOS': {
-      const amt = (card.amount || 3) * cardMult;
+      const scaledAmt = scaleCardTragos(card.amount || 3, intensity, preset);
+      const perTarget = card.splitPairs ? Math.max(1, Math.floor(scaledAmt / 2)) : null;
+      const amt = card.splitPairs ? perTarget * 2 : scaledAmt;
       const mode = card.splitPairs ? 'two_targets' : card.singleTarget ? 'single_target' : 'free';
+      const subtitle = card.splitPairs
+        ? `Elige a 2 jugadores: cada uno bebe ${perTarget} ${perTarget === 1 ? 'trago' : 'tragos'}.`
+        : card.singleTarget
+          ? `Elige a 1 jugador para beberse ${amt} tragos.`
+          : `Reparte ${amt} tragos como quieras.${intensity === 'hardcore' ? ' (Hardcore)' : ''}`;
       return enqueueAndAdvance(next, [
         withModalId({
           kind: 'distribute',
           title: `🃏 ${card.title}`,
-          subtitle: card.splitPairs
-            ? `Elige a 2 jugadores: cada uno bebe ${amt / 2} tragos.`
-            : card.singleTarget
-              ? `Elige a 1 jugador para beberse ${amt} tragos.`
-              : `Reparte ${amt} tragos como quieras.${isHardcore ? ' (x2 Hardcore)' : ''}`,
+          subtitle,
           sourcePlayerId: player.id,
           drinkType: 'trago',
           amount: amt,
+          alreadyScaled: true,
           mode,
         }),
       ]);
     }
 
     case 'DRINK_AND_POT': {
-      const drink = { tragos: card.drinkAmount * cardMult, mediosVasos: 0, chupitos: 0 };
+      const drink = applyIntensity(
+        { tragos: card.drinkAmount, mediosVasos: 0, chupitos: 0 },
+        intensity,
+        { isRentOrCard: true, drinkPreset: preset }
+      );
       next = recordPlayerDrink(next, player.id, drink);
       next = { ...next, boteParking: next.boteParking + card.potAdd };
       next = addLog(
@@ -1397,8 +1543,9 @@ export function resolveCardAction(state, modal, payload = {}) {
     }
 
     case 'DRINK_MEDIO_VASO_AND_POT': {
-      const drink = applyIntensity({ tragos: 0, mediosVasos: 1, chupitos: 0 }, next.modoIntensidad, {
+      const drink = applyIntensity({ tragos: 0, mediosVasos: 1, chupitos: 0 }, intensity, {
         isRentOrCard: true,
+        drinkPreset: preset,
       });
       next = recordPlayerDrink(next, player.id, drink);
       next = { ...next, boteParking: next.boteParking + card.potAdd };
@@ -1420,14 +1567,15 @@ export function resolveCardAction(state, modal, payload = {}) {
       };
       const extraModals = [];
       if (passedGo) {
+        const passReward = getSalidaRewardTragos(false, intensity, preset);
         extraModals.push(
           withModalId({
             kind: 'distribute',
             title: '🏁 ¡PASASTE POR SALIDA!',
-            subtitle: 'De camino a la estación pasaste por Salida: reparte 3 tragos.',
+            subtitle: `De camino a la estación pasaste por Salida: reparte ${passReward} tragos.`,
             sourcePlayerId: player.id,
             drinkType: 'trago',
-            amount: 3,
+            amount: passReward,
             mode: 'free',
           })
         );
@@ -1462,7 +1610,11 @@ export function resolveCardAction(state, modal, payload = {}) {
 
     case 'CHOICE_SKIP_OR_DRINK': {
       if (payload.choice === 'drink') {
-        const drink = { tragos: card.drinkAmount * cardMult, mediosVasos: 0, chupitos: 0 };
+        const drink = applyIntensity(
+          { tragos: card.drinkAmount, mediosVasos: 0, chupitos: 0 },
+          intensity,
+          { isRentOrCard: true, drinkPreset: preset }
+        );
         next = recordPlayerDrink(next, player.id, drink);
         next = addLog(
           next,
@@ -1482,13 +1634,21 @@ export function resolveCardAction(state, modal, payload = {}) {
     }
 
     case 'ALL_OTHERS_DRINK': {
-      const drink = { tragos: card.amount * cardMult, mediosVasos: 0, chupitos: 0 };
+      const drink = applyIntensity(
+        { tragos: card.amount, mediosVasos: 0, chupitos: 0 },
+        intensity,
+        { isRentOrCard: true, drinkPreset: preset }
+      );
       for (const p of next.players) {
         if (p.id !== player.id) {
           next = recordPlayerDrink(next, p.id, drink, { triggerUber: false });
         }
       }
-      next = recordDistributedStat(next, player.id, drink.tragos * (next.players.length - 1));
+      next = recordDistributedStat(
+        next,
+        player.id,
+        getDrinkAlcoholPoints(drink) * (next.players.length - 1)
+      );
       next = addLog(
         next,
         `🍻 Todos menos ${player.nombre} bebieron ${formatDrink(drink, preset)}.`,
@@ -1510,7 +1670,11 @@ export function resolveCardAction(state, modal, payload = {}) {
 
     case 'INFO_RULE_OR_DRINK': {
       if (payload.choice === 'drink') {
-        const drink = { tragos: card.drinkAmount * cardMult, mediosVasos: 0, chupitos: 0 };
+        const drink = applyIntensity(
+          { tragos: card.drinkAmount, mediosVasos: 0, chupitos: 0 },
+          intensity,
+          { isRentOrCard: true, drinkPreset: preset }
+        );
         next = recordPlayerDrink(next, player.id, drink);
         next = addLog(
           next,
@@ -1555,8 +1719,9 @@ export function resolveCardAction(state, modal, payload = {}) {
           'property'
         );
       } else {
-        const drink = applyIntensity({ tragos: 0, mediosVasos: 0, chupitos: 1 }, next.modoIntensidad, {
+        const drink = applyIntensity({ tragos: 0, mediosVasos: 0, chupitos: 1 }, intensity, {
           isRentOrCard: true,
+          drinkPreset: preset,
         });
         next = recordPlayerDrink(next, target.id, drink);
         next = recordDistributedStat(next, player.id, getDrinkAlcoholPoints(drink));
@@ -1577,7 +1742,8 @@ export function resolveCardAction(state, modal, payload = {}) {
         if (level === 1) garitos += 1;
         if (level === 2) discotecas += 1;
       }
-      const total = (garitos * card.garito + discotecas * card.discoteca) * cardMult;
+      const baseTotal = garitos * card.garito + discotecas * card.discoteca;
+      const total = baseTotal > 0 ? scaleCardTragos(baseTotal, intensity, preset) : 0;
       if (total > 0) {
         const drink = { tragos: total, mediosVasos: 0, chupitos: 0 };
         next = recordPlayerDrink(next, player.id, drink);
@@ -1596,7 +1762,11 @@ export function resolveCardAction(state, modal, payload = {}) {
       const targetId = payload.targetId;
       const target = getPlayerById(next, targetId);
       if (target) {
-        const drink = { tragos: card.amount * cardMult, mediosVasos: 0, chupitos: 0 };
+        const drink = applyIntensity(
+          { tragos: card.amount, mediosVasos: 0, chupitos: 0 },
+          intensity,
+          { isRentOrCard: true, drinkPreset: preset }
+        );
         next = recordPlayerDrink(next, target.id, drink);
         next = addLog(
           next,
@@ -1646,8 +1816,9 @@ export function resolveCardAction(state, modal, payload = {}) {
           }
         }
       } else {
-        const drink = applyIntensity({ tragos: 0, mediosVasos: 1, chupitos: 0 }, next.modoIntensidad, {
+        const drink = applyIntensity({ tragos: 0, mediosVasos: 1, chupitos: 0 }, intensity, {
           isRentOrCard: true,
+          drinkPreset: preset,
         });
         next = recordPlayerDrink(next, player.id, drink);
         next = addLog(
@@ -1660,7 +1831,11 @@ export function resolveCardAction(state, modal, payload = {}) {
     }
 
     case 'ALL_DRINK': {
-      const drink = { tragos: card.amount * cardMult, mediosVasos: 0, chupitos: 0 };
+      const drink = applyIntensity(
+        { tragos: card.amount, mediosVasos: 0, chupitos: 0 },
+        intensity,
+        { isRentOrCard: true, drinkPreset: preset }
+      );
       for (const p of next.players) {
         next = recordPlayerDrink(next, p.id, drink, { triggerUber: false });
       }
@@ -1668,7 +1843,11 @@ export function resolveCardAction(state, modal, payload = {}) {
       if (payload.lastPlayerId) {
         const lastP = getPlayerById(next, payload.lastPlayerId);
         if (lastP) {
-          const extraDrink = { tragos: 1 * cardMult, mediosVasos: 0, chupitos: 0 };
+          const extraDrink = applyIntensity(
+            { tragos: 1, mediosVasos: 0, chupitos: 0 },
+            intensity,
+            { isRentOrCard: true, drinkPreset: preset }
+          );
           next = recordPlayerDrink(next, lastP.id, extraDrink, { triggerUber: false });
           extraMsg = ` ${lastP.nombre} fue el último y bebe ${formatDrink(extraDrink, preset)} extra.`;
         }
@@ -1678,6 +1857,43 @@ export function resolveCardAction(state, modal, payload = {}) {
         `🍻 ¡Brindis grupal! Todos beben ${formatDrink(drink, preset)}.${extraMsg}`,
         'drink'
       );
+      return advanceModalOrTurn(next);
+    }
+
+    case 'PARTY_CHALLENGE': {
+      if (payload?.choice === 'drink_fallback') {
+        const fallbackDrink = applyIntensity(
+          card.fallbackDrink || { tragos: 2, mediosVasos: 0, chupitos: 0 },
+          intensity,
+          { isRentOrCard: true, drinkPreset: preset }
+        );
+        next = recordPlayerDrink(next, player.id, fallbackDrink);
+        next = addLog(
+          next,
+          `🍺 ${player.nombre} pasó del reto "${card.title}" y bebió ${formatDrink(fallbackDrink, preset)}.`,
+          'drink'
+        );
+      } else {
+        next = {
+          ...next,
+          players: next.players.map((p) =>
+            p.id === player.id
+              ? {
+                  ...p,
+                  estadisticas: {
+                    ...p.estadisticas,
+                    retosCompletados: (p.estadisticas?.retosCompletados || 0) + 1,
+                  },
+                }
+              : p
+          ),
+        };
+        next = addLog(
+          next,
+          `⚡ ${player.nombre} completó el reto de previa: "${card.title}".`,
+          'card'
+        );
+      }
       return advanceModalOrTurn(next);
     }
 

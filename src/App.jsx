@@ -439,11 +439,11 @@ export default function App({ online = null }) {
     commitGameState((prev) => resolveUpgradeProperty(prev, tileId, nextLevel, drink, accept));
   };
 
-  const handleResolveRent = (tileId, ownerId, drink) => {
+  const handleResolveRent = (tileId, ownerId, drink, paymentMode = 'drink') => {
     if (isOnlineRoom) {
-      return dispatchOnlineAction({ type: 'RESOLVE_RENT' });
+      return dispatchOnlineAction({ type: 'RESOLVE_RENT', paymentMode });
     }
-    commitGameState((prev) => resolvePayRent(prev, tileId, ownerId, drink));
+    commitGameState((prev) => resolvePayRent(prev, tileId, ownerId, drink, { paymentMode }));
   };
 
   const handleResolveTax = (tileId, drink, potAdd) => {

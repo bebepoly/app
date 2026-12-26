@@ -232,8 +232,20 @@ export function applyGameAction(state, action, actorPlayerId, options = {}) {
       if (actorPlayerId !== ownerActor) {
         return fail('Solo el jugador afectado puede confirmar el alquiler.');
       }
+      const paymentMode = action.paymentMode === undefined ? 'drink' : action.paymentMode;
+      if (paymentMode !== 'drink' && paymentMode !== 'challenge') {
+        return fail('Modo de pago de alquiler inválido.');
+      }
+      if (
+        paymentMode === 'challenge' &&
+        (state.modoIntensidad !== 'suave' || !activeModal.rentChallenge)
+      ) {
+        return fail('Solo puedes pagar el alquiler con reto en modo Suave.');
+      }
       return ok(
-        resolvePayRent(state, activeModal.tileId, activeModal.ownerId, activeModal.drink)
+        resolvePayRent(state, activeModal.tileId, activeModal.ownerId, activeModal.drink, {
+          paymentMode,
+        })
       );
     }
 
@@ -328,6 +340,15 @@ export function applyGameAction(state, action, actorPlayerId, options = {}) {
 
       if (actorPlayerId !== modalOwnerId) {
         return fail('Solo el jugador que robó la carta puede resolverla.');
+      }
+
+      if (
+        activeModal.card?.effect === 'PARTY_CHALLENGE' &&
+        incomingPayload.choice !== undefined &&
+        incomingPayload.choice !== 'complete_challenge' &&
+        incomingPayload.choice !== 'drink_fallback'
+      ) {
+        return fail('Opción inválida para reto de previa.');
       }
 
       if (

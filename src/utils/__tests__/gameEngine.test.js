@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { PLAYER_COLORS } from '../../data/boardData.js';
-import { getCardById } from '../../data/cardsData.js';
+import { getCardById, getCardEffectiveDetails, getDeckCardsForMode } from '../../data/cardsData.js';
 import {
   DELETED_BACKUP_KEY,
   SCHEMA_VERSION,
@@ -23,12 +23,15 @@ import {
   payBailBeforeRoll,
   recordPlayerDrink,
   resolveCardAction,
+  resolveDistributeDrinks,
+  resolvePayRent,
   saveDeletedBackup,
   saveGameState,
   sendPlayerToJail,
   submitPhysicalDiceRoll,
   upgradePropertyManually,
   useJailFreeCardBeforeRoll,
+  validateGameState,
 } from '../gameEngine.js';
 
 function createMemoryStorage() {
@@ -430,6 +433,269 @@ describe('gameEngine', () => {
       expect(getUpgradeEligibility(state, p1Id, 6).canUpgrade).toBe(true);
       state = upgradePropertyManually(state, 6);
       expect(state.propertyStates[6].level).toBe(1);
+    });
+  });
+
+  describe('decks by mode, challenges, rentChallenge, DISTRIBUTE_DRINK & podium retos', () => {
+    it('builds suerteDeck and comunidadDeck according to modoIntensidad and keeps rules on reshuffle', () => {
+      // hardcore: 0 challenge cards
+      const hc = createNewGame(makePlayers(2), 'hardcore');
+      expect(hc.suerteDeck.some((id) => getCardById('suerte', id)?.isChallenge)).toBe(false);
+      expect(hc.comunidadDeck.some((id) => getCardById('comunidad', id)?.isChallenge)).toBe(false);
+      expect(getDeckCardsForMode('suerte', 'hardcore')).toHaveLength(12);
+      expect(getDeckCardsForMode('comunidad', 'hardcore')).toHaveLength(12);
+
+      // normal: includes classic + normal-allowed challenge cards, excludes suave-only
+      const nm = createNewGame(makePlayers(2), 'normal');
+      expect(nm.suerteDeck.some((id) => getCardById('suerte', id)?.isChallenge)).toBe(true);
+      expect(nm.comunidadDeck.some((id) => getCardById('comunidad', id)?.isChallenge)).toBe(true);
+      expect(nm.suerteDeck).not.toContain('SR5');
+      expect(nm.suerteDeck).not.toContain('SR6');
+      expect(nm.comunidadDeck).not.toContain('CR7');
+      expect(nm.comunidadDeck).not.toContain('CR8');
+      expect(nm.comunidadDeck).toContain('C5');
+
+      // suave: includes suave challenge cards and excludes C5
+      const sv = createNewGame(makePlayers(2), 'suave');
+      expect(sv.suerteDeck).toContain('SR5');
+      expect(sv.suerteDeck).toContain('SR6');
+      expect(sv.comunidadDeck).toContain('CR7');
+      expect(sv.comunidadDeck).toContain('CR8');
+      expect(sv.comunidadDeck).not.toContain('C5');
+
+      // Reshuffling after emptying keeps mode rules
+      const hcEmpty = { ...hc, suerteDeck: [], comunidadDeck: [] };
+      const hcDrawnS = drawCard(hcEmpty, 'suerte');
+      expect(hcDrawnS.card.isChallenge).toBeFalsy();
+      expect(hcDrawnS.state.suerteDeck.some((id) => getCardById('suerte', id)?.isChallenge)).toBe(false);
+
+      const svEmpty = { ...sv, comunidadDeck: [] };
+      const svDrawnC = drawCard(svEmpty, 'comunidad');
+      expect(svDrawnC.card.id).not.toBe('C5');
+      expect(svDrawnC.state.comunidadDeck).not.toContain('C5');
+    });
+
+    it('attaches rentChallenge in suave only and resolves paymentMode challenge without alcohol or uber', () => {
+      const setupOwned = (intensity) => {
+        const base = createNewGame(makePlayers(3), intensity);
+        const ownerId = base.players[1].id;
+        return {
+          ...base,
+          propertyStates: {
+            ...base.propertyStates,
+            1: { ownerId, level: 0 },
+          },
+          players: base.players.map((p, i) => {
+            if (i === 1) return { ...p, propiedades: [1] };
+            if (i === 2) return { ...p, uberRondas: 1 };
+            return p;
+          }),
+        };
+      };
+
+      // normal & hardcore: rentChallenge is null
+      const nmBuilt = buildTileModal(setupOwned('normal'), 1, 5);
+      expect(nmBuilt.modals[0].kind).toBe('rent');
+      expect(nmBuilt.modals[0].rentChallenge).toBeNull();
+
+      const hcBuilt = buildTileModal(setupOwned('hardcore'), 1, 5);
+      expect(hcBuilt.modals[0].kind).toBe('rent');
+      expect(hcBuilt.modals[0].rentChallenge).toBeNull();
+
+      // suave: attaches rentChallenge and challenge payment avoids alcohol & uber
+      const svBuilt = buildTileModal(setupOwned('suave'), 1, 5);
+      const rentModal = svBuilt.modals[0];
+      expect(rentModal.kind).toBe('rent');
+      expect(rentModal.rentChallenge).toBeTruthy();
+
+      const stateWithModal = { ...svBuilt.state, modalQueue: [rentModal] };
+      const resolved = resolvePayRent(
+        stateWithModal,
+        rentModal.tileId,
+        rentModal.ownerId,
+        rentModal.drink,
+        { paymentMode: 'challenge' }
+      );
+      expect(resolved.players[0].estadisticas.retosCompletados).toBe(1);
+      expect(resolved.players[0].estadisticas.alcoholPts).toBe(0);
+      expect(resolved.players[0].estadisticas.tragos).toBe(0);
+      // P3 had uberRondas: 1 -> must NOT have drunk
+      expect(resolved.players[2].estadisticas.tragos).toBe(0);
+      expect(resolved.players[2].estadisticas.alcoholPts).toBe(0);
+      // Turn advanced
+      expect(resolved.currentPlayerIndex).toBe(1);
+      expect(resolved.modalQueue).toHaveLength(0);
+    });
+
+    it('resolves PARTY_CHALLENGE for both complete_challenge and drink_fallback', () => {
+      const sr1 = getCardById('suerte', 'SR1'); // fallbackDrink: 2 tragos
+      const base = createNewGame(makePlayers(2), 'suave', { mode: 'rondas', maxRounds: 10 }, 'clasico');
+      const modal = { id: 'm_sr1', kind: 'card', tileId: 7, deck: 'suerte', card: sr1, rollValue: 7 };
+      const withModal = { ...base, modalQueue: [modal] };
+
+      const completed = resolveCardAction(withModal, modal, { choice: 'complete_challenge' });
+      expect(completed.players[0].estadisticas.retosCompletados).toBe(1);
+      expect(completed.players[0].estadisticas.alcoholPts).toBe(0);
+
+      const fallback = resolveCardAction(withModal, modal, { choice: 'drink_fallback' });
+      expect(fallback.players[0].estadisticas.retosCompletados).toBe(0);
+      expect(fallback.players[0].estadisticas.tragos).toBe(2);
+      expect(fallback.players[0].estadisticas.alcoholPts).toBe(2);
+    });
+
+    it('opens DISTRIBUTE_DRINK (S4/C7) in tragos with alreadyScaled: true in suave + clasico without re-scaling', () => {
+      for (const [deck, cardId] of [
+        ['suerte', 'S4'],
+        ['comunidad', 'C7'],
+      ]) {
+        const card = getCardById(deck, cardId);
+        const base = createNewGame(
+          makePlayers(2),
+          'suave',
+          { mode: 'rondas', maxRounds: 10 },
+          'clasico'
+        );
+        const p2Id = base.players[1].id;
+        const cardModal = { id: `m_${cardId}`, kind: 'card', tileId: 2, deck, card, rollValue: 4 };
+        const afterCard = resolveCardAction({ ...base, modalQueue: [cardModal] }, cardModal);
+
+        const distModal = afterCard.modalQueue[0];
+        expect(distModal.kind).toBe('distribute');
+        expect(distModal.drinkType).toBe('trago');
+        expect(distModal.alreadyScaled).toBe(true);
+        expect(distModal.amount).toBe(3);
+
+        const afterDist = resolveDistributeDrinks(afterCard, distModal, { [p2Id]: distModal.amount });
+        expect(afterDist.players[1].estadisticas.tragos).toBe(3);
+        expect(afterDist.players[1].estadisticas.mediosVasos).toBe(0);
+        expect(afterDist.players[1].estadisticas.chupitos).toBe(0);
+      }
+    });
+
+    it('preserves multi-unit unitDrink for S4 and C7 in hardcore + clasico', () => {
+      for (const [deck, cardId] of [
+        ['suerte', 'S4'],
+        ['comunidad', 'C7'],
+      ]) {
+        const card = getCardById(deck, cardId);
+        const details = getCardEffectiveDetails(card, 'hardcore', 'clasico');
+        expect(details.effectiveSummary).toContain('1 Medio vaso + 2 Tragos');
+
+        const base = createNewGame(
+          makePlayers(2),
+          'hardcore',
+          { mode: 'rondas', maxRounds: 10 },
+          'clasico'
+        );
+        const p2Id = base.players[1].id;
+        const cardModal = { id: `m_${cardId}`, kind: 'card', tileId: 2, deck, card, rollValue: 4 };
+        const afterCard = resolveCardAction({ ...base, modalQueue: [cardModal] }, cardModal);
+
+        const distModal = afterCard.modalQueue[0];
+        expect(distModal.kind).toBe('distribute');
+        expect(distModal.mode).toBe('single_target');
+        expect(distModal.amount).toBe(1);
+        expect(distModal.alreadyScaled).toBe(true);
+        expect(distModal.unitDrink).toEqual({ tragos: 2, mediosVasos: 1, chupitos: 0 });
+        expect(distModal.subtitle).toContain('1 Medio vaso');
+        expect(distModal.subtitle).toContain('2 Tragos');
+
+        const afterDist = resolveDistributeDrinks(afterCard, distModal, { [p2Id]: 1 });
+        expect(afterDist.players[1].estadisticas.tragos).toBe(2);
+        expect(afterDist.players[1].estadisticas.mediosVasos).toBe(1);
+        expect(afterDist.players[1].estadisticas.chupitos).toBe(0);
+        expect(afterDist.players[1].estadisticas.alcoholPts).toBe(5);
+      }
+    });
+
+    it('keeps S8 (splitPairs) always even in suave for clasico and cerveza', () => {
+      const s8 = getCardById('suerte', 'S8');
+      for (const preset of ['clasico', 'cerveza']) {
+        const details = getCardEffectiveDetails(s8, 'suave', preset);
+        const expectedUnit = preset === 'cerveza' ? '1 Sorbo' : '1 Trago';
+        expect(details.effectiveSummary).toBe(`Eliges a 2 jugadores: cada uno bebe ${expectedUnit}.`);
+
+        const base = createNewGame(makePlayers(3), 'suave', { mode: 'rondas', maxRounds: 10 }, preset);
+        const cardModal = { id: 'm_s8', kind: 'card', tileId: 7, deck: 'suerte', card: s8, rollValue: 7 };
+        const afterCard = resolveCardAction({ ...base, modalQueue: [cardModal] }, cardModal);
+
+        const distModal = afterCard.modalQueue[0];
+        expect(distModal.kind).toBe('distribute');
+        expect(distModal.mode).toBe('two_targets');
+        expect(distModal.amount).toBe(2);
+        expect(distModal.subtitle).toBe('Elige a 2 jugadores: cada uno bebe 1 trago.');
+      }
+    });
+
+    it('remains backwards compatible with legacy states missing rentChallengeDeck and retosCompletados', () => {
+      const state = createNewGame(makePlayers(2), 'suave');
+      const legacy = {
+        ...state,
+        players: state.players.map((p) => {
+          const stats = { ...p.estadisticas };
+          delete stats.retosCompletados;
+          return { ...p, estadisticas: stats };
+        }),
+      };
+      delete legacy.rentChallengeDeck;
+
+      const validated = validateGameState(legacy);
+      expect(validated).not.toBeNull();
+
+      // Should still draw a valid rentChallenge and compute podium without NaN
+      const built = buildTileModal(
+        {
+          ...validated,
+          propertyStates: {
+            ...validated.propertyStates,
+            1: { ownerId: validated.players[1].id, level: 0 },
+          },
+        },
+        1,
+        4
+      );
+      expect(built.modals[0].rentChallenge).toBeTruthy();
+
+      const podium = computeFinalPodium(validated);
+      expect(podium.rankedPlayers[0].retosCompletados).toBe(0);
+      expect(Number.isNaN(podium.rankedPlayers[0].totalInteraction)).toBe(false);
+    });
+
+    it('computeFinalPodium exposes retosCompletados and adds retosCompletados * 2 to totalInteraction', () => {
+      const base = createNewGame(makePlayers(2));
+      const [p1, p2] = base.players;
+      const state = {
+        ...base,
+        players: [
+          {
+            ...p1,
+            estadisticas: {
+              ...p1.estadisticas,
+              tragos: 1,
+              alcoholPts: 1,
+              retosCompletados: 3,
+            },
+          },
+          {
+            ...p2,
+            estadisticas: {
+              ...p2.estadisticas,
+              tragos: 1,
+              alcoholPts: 1,
+              retosCompletados: 0,
+            },
+          },
+        ],
+      };
+
+      const podium = computeFinalPodium(state);
+      const entryP1 = podium.rankedPlayers.find((e) => e.player.id === p1.id);
+      const entryP2 = podium.rankedPlayers.find((e) => e.player.id === p2.id);
+
+      expect(entryP1.retosCompletados).toBe(3);
+      expect(entryP2.retosCompletados).toBe(0);
+      expect(entryP1.totalInteraction).toBe(1 + 3 * 2);
+      expect(entryP2.totalInteraction).toBe(1);
     });
   });
 });

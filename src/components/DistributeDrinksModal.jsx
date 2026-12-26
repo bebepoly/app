@@ -14,6 +14,7 @@ export default function DistributeDrinksModal({
   onConfirm,
   titleId,
   haptics,
+  busy = false,
 }) {
   const { players, modoIntensidad } = gameState;
   const drinkPreset = gameState.drinkPreset || 'clasico';
@@ -26,6 +27,7 @@ export default function DistributeDrinksModal({
     amount = 1,
     mode = 'free',
     banner,
+    alreadyScaled = false,
   } = modal;
 
   const [allocations, setAllocations] = useState({});
@@ -47,6 +49,7 @@ export default function DistributeDrinksModal({
   const remaining = amount - totalAssigned;
 
   const handleAdjust = (playerId, delta) => {
+    if (busy) return;
     haptics?.tap();
     setAllocations((prev) => {
       const assigned = Object.values(prev).reduce((acc, v) => acc + v, 0);
@@ -60,6 +63,7 @@ export default function DistributeDrinksModal({
   };
 
   const handleToggleTarget = (playerId) => {
+    if (busy) return;
     haptics?.tap();
     if (mode === 'single_target') {
       setSelectedTargets([playerId]);
@@ -79,6 +83,7 @@ export default function DistributeDrinksModal({
   };
 
   const handleConfirm = () => {
+    if (busy) return;
     haptics?.confirm();
     if (mode === 'free') {
       if (remaining !== 0) return;
@@ -92,10 +97,11 @@ export default function DistributeDrinksModal({
     }
     if (mode === 'two_targets') {
       if (selectedTargets.length !== 2) return;
-      const perPlayer = Math.max(1, Math.floor(amount / 2));
+      const first = Math.ceil(amount / 2);
+      const second = amount - first;
       onConfirm({
-        [selectedTargets[0]]: perPlayer,
-        [selectedTargets[1]]: perPlayer,
+        [selectedTargets[0]]: first,
+        [selectedTargets[1]]: second,
       });
     }
   };
@@ -107,18 +113,25 @@ export default function DistributeDrinksModal({
         ? selectedTargets.length === 1
         : selectedTargets.length === 2;
 
-  const previewDrinkLabel = formatDrink(
-    applyIntensity(
-      drinkType === 'medio_vaso'
-        ? { tragos: 0, mediosVasos: amount, chupitos: 0 }
-        : drinkType === 'chupito'
-          ? { tragos: 0, mediosVasos: 0, chupitos: amount }
-          : { tragos: amount, mediosVasos: 0, chupitos: 0 },
-      modoIntensidad
-    ),
-    drinkPreset,
-    { withEmoji: false }
-  );
+  const rawPreviewDrink =
+    drinkType === 'medio_vaso'
+      ? { tragos: 0, mediosVasos: amount, chupitos: 0 }
+      : drinkType === 'chupito'
+        ? { tragos: 0, mediosVasos: 0, chupitos: amount }
+        : { tragos: amount, mediosVasos: 0, chupitos: 0 };
+
+  const effectivePreviewDrink = modal.unitDrink
+    ? modal.unitDrink
+    : alreadyScaled
+      ? rawPreviewDrink
+      : applyIntensity(rawPreviewDrink, modoIntensidad, {
+          isRentOrCard: Boolean(modal.isRentOrCard),
+          drinkPreset,
+        });
+
+  const previewDrinkLabel = formatDrink(effectivePreviewDrink, drinkPreset, {
+    withEmoji: false,
+  });
 
   const perTwoTargetLabel = formatDrink(
     { tragos: Math.max(1, Math.floor(amount / 2)), mediosVasos: 0, chupitos: 0 },
@@ -218,7 +231,7 @@ export default function DistributeDrinksModal({
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    disabled={count <= 0}
+                    disabled={busy || count <= 0}
                     onClick={() => handleAdjust(p.id, -1)}
                     aria-label={`Quitar a ${p.nombre}`}
                     className="min-h-[44px] min-w-[44px] w-11 h-11 rounded-xl bg-[#1E2621] hover:bg-[#27312B] disabled:opacity-30 disabled:pointer-events-none border border-[rgba(236,231,218,0.14)] text-[#F5F1E6] flex items-center justify-center transition cursor-pointer"
@@ -230,7 +243,7 @@ export default function DistributeDrinksModal({
                   </span>
                   <button
                     type="button"
-                    disabled={remaining <= 0}
+                    disabled={busy || remaining <= 0}
                     onClick={() => handleAdjust(p.id, 1)}
                     aria-label={`Asignar a ${p.nombre}`}
                     className="min-h-[44px] min-w-[44px] w-11 h-11 rounded-xl bg-[#E5A93C] hover:bg-[#eab555] disabled:opacity-30 disabled:pointer-events-none text-[#12100B] flex items-center justify-center transition cursor-pointer"
@@ -247,9 +260,10 @@ export default function DistributeDrinksModal({
             <button
               key={p.id}
               type="button"
+              disabled={busy}
               aria-pressed={isPicked}
               onClick={() => handleToggleTarget(p.id)}
-              className={`w-full min-h-[52px] rounded-2xl p-3 border-2 flex items-center justify-between gap-3 transition cursor-pointer ${
+              className={`w-full min-h-[52px] rounded-2xl p-3 border-2 flex items-center justify-between gap-3 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                 isPicked
                   ? 'bg-[#1E2621] border-[#E5A93C] text-[#F5F1E6]'
                   : 'bg-[#0D110E] border-[rgba(236,231,218,0.12)] text-[#B5B1A4] hover:border-[rgba(236,231,218,0.25)]'
@@ -290,7 +304,7 @@ export default function DistributeDrinksModal({
 
       <button
         type="button"
-        disabled={!isReady}
+        disabled={busy || !isReady}
         onClick={handleConfirm}
         className="w-full min-h-[48px] py-3.5 px-5 rounded-2xl bg-[#2D8A56] hover:bg-[#349b62] disabled:bg-[#1E2621] disabled:text-[#939083] text-[#F5F1E6] font-display font-extrabold text-base flex items-center justify-center gap-2 transition cursor-pointer disabled:cursor-not-allowed"
       >

@@ -26,7 +26,7 @@ import {
   UPGRADE_NAMES,
   getGroupTileIds,
 } from '../data/boardData';
-import { formatDrink, formatTileDrink } from '../utils/drinkEngine';
+import { formatDrink, formatTileDrink, getSalidaRewardTragos } from '../utils/drinkEngine';
 import { calculateTileRent, getUpgradeEligibility } from '../utils/gameEngine';
 import ModalShell from './ModalShell';
 import { BrandEmblem, JailBarsIcon, PotIcon } from './icons/DrinkIcons';
@@ -449,16 +449,36 @@ export default function BoardView({
                   getUpgradeEligibility(gameState, referencePlayer.id, tile.id).canUpgrade;
 
                 let subtitleText = tile.actionText || '';
-                if (propState && !owner && tile.buyCost) {
+                if (tile.type === 'salida') {
+                  const passText = formatDrink(
+                    {
+                      tragos: getSalidaRewardTragos(false, intensity, drinkPreset),
+                      mediosVasos: 0,
+                      chupitos: 0,
+                    },
+                    drinkPreset,
+                    { withEmoji: false }
+                  );
+                  const exactText = formatDrink(
+                    {
+                      tragos: getSalidaRewardTragos(true, intensity, drinkPreset),
+                      mediosVasos: 0,
+                      chupitos: 0,
+                    },
+                    drinkPreset,
+                    { withEmoji: false }
+                  );
+                  subtitleText = `Pasar: repartes ${passText} · Caer exacto: ${exactText}`;
+                } else if (propState && !owner && tile.buyCost) {
                   const buyLabel = formatTileDrink(tile.buyCost, intensity, drinkPreset, {
-                    isRentOrCard: false,
+                    context: 'buy',
                     withEmoji: false,
                   });
                   subtitleText = `Libre · Compra: ${buyLabel}`;
                 } else if (propState && owner) {
                   if (tile.type === 'servicio') {
                     subtitleText = `${UPGRADE_NAMES[propState.level]} · Alquiler según tirada${
-                      intensity === 'hardcore' ? ' (x2 Hardcore)' : ''
+                      intensity === 'hardcore' ? ' (reforzado Hardcore)' : ''
                     }`;
                   } else {
                     const { drink } = calculateTileRent(gameState, tile, 7, 1);
@@ -471,7 +491,7 @@ export default function BoardView({
                   }
                 } else if (tile.type === 'impuesto' && tile.drinkPenalty) {
                   const taxLabel = formatTileDrink(tile.drinkPenalty, intensity, drinkPreset, {
-                    isRentOrCard: false,
+                    context: 'tax',
                     withEmoji: false,
                   });
                   subtitleText = `Bebes ${taxLabel} (+${tile.potAdd} al bote)`;
@@ -603,12 +623,40 @@ export default function BoardView({
                 </button>
               </div>
 
-              {inspectedTile.type === 'impuesto' && inspectedTile.drinkPenalty ? (
+              {inspectedTile.type === 'salida' ? (
+                <div className="rounded-2xl bg-[#0D110E] border border-[rgba(236,231,218,0.12)] p-3.5 text-sm text-[#B5B1A4] leading-relaxed">
+                  Al pasar repartes{' '}
+                  <strong className="text-[#F5F1E6]">
+                    {formatDrink(
+                      {
+                        tragos: getSalidaRewardTragos(false, intensity, drinkPreset),
+                        mediosVasos: 0,
+                        chupitos: 0,
+                      },
+                      drinkPreset,
+                      { withEmoji: false }
+                    )}
+                  </strong>
+                  . Si caes exacto, repartes{' '}
+                  <strong className="text-[#E5A93C]">
+                    {formatDrink(
+                      {
+                        tragos: getSalidaRewardTragos(true, intensity, drinkPreset),
+                        mediosVasos: 0,
+                        chupitos: 0,
+                      },
+                      drinkPreset,
+                      { withEmoji: false }
+                    )}
+                  </strong>
+                  .
+                </div>
+              ) : inspectedTile.type === 'impuesto' && inspectedTile.drinkPenalty ? (
                 <div className="rounded-2xl bg-[#0D110E] border border-[rgba(236,231,218,0.12)] p-3.5 text-sm text-[#B5B1A4]">
                   Bebes{' '}
                   <strong className="text-[#F5F1E6]">
                     {formatTileDrink(inspectedTile.drinkPenalty, intensity, drinkPreset, {
-                      isRentOrCard: false,
+                      context: 'tax',
                       withEmoji: false,
                     })}
                   </strong>{' '}
@@ -652,7 +700,7 @@ export default function BoardView({
                     <span className="text-[#939083] font-semibold">Coste de compra</span>
                     <span className="font-bold text-[#F5F1E6] tabular-nums">
                       {formatTileDrink(inspectedTile.buyCost, intensity, drinkPreset, {
-                        isRentOrCard: false,
+                        context: 'buy',
                         withEmoji: false,
                       })}
                     </span>
@@ -663,7 +711,7 @@ export default function BoardView({
                       <span className="text-[#939083] font-semibold">Coste de mejora</span>
                       <span className="font-bold text-[#F5F1E6] tabular-nums">
                         {formatTileDrink(inspectedTile.upgradeCost, intensity, drinkPreset, {
-                          isRentOrCard: false,
+                          context: 'upgrade',
                           withEmoji: false,
                         })}
                       </span>
@@ -673,7 +721,7 @@ export default function BoardView({
                   {inspectedTile.rent && (
                     <div className="pt-2.5 border-t border-[rgba(236,231,218,0.10)] space-y-1.5">
                       <p className="font-bold text-[#939083] uppercase tracking-wider text-[10px]">
-                        Alquileres ({intensity === 'hardcore' ? 'Hardcore x2' : intensity === 'suave' ? 'Modo Suave' : 'Normal'})
+                        Alquileres ({intensity === 'hardcore' ? 'Hardcore' : intensity === 'suave' ? 'Modo Suave' : 'Normal'})
                       </p>
 
                       {inspectedTile.type === 'calle' ? (
@@ -682,7 +730,7 @@ export default function BoardView({
                             <span className="text-[#B5B1A4]">Base (x2 monopolio)</span>
                             <span className="font-bold text-[#F5F1E6] tabular-nums">
                               {formatTileDrink(inspectedTile.rent[0], intensity, drinkPreset, {
-                                isRentOrCard: true,
+                                context: 'rent',
                                 withEmoji: false,
                               })}
                             </span>
@@ -691,7 +739,7 @@ export default function BoardView({
                             <span className="text-[#B5B1A4]">{formatPlural(1, 'garito', 'garitos')}</span>
                             <span className="font-bold text-[#F5F1E6] tabular-nums">
                               {formatTileDrink(inspectedTile.rent[1], intensity, drinkPreset, {
-                                isRentOrCard: true,
+                                context: 'rent',
                                 withEmoji: false,
                               })}
                             </span>
@@ -700,7 +748,7 @@ export default function BoardView({
                             <span className="text-[#B5B1A4]">{formatPlural(1, 'discoteca', 'discotecas')}</span>
                             <span className="font-bold text-[#E5A93C] tabular-nums">
                               {formatTileDrink(inspectedTile.rent[2], intensity, drinkPreset, {
-                                isRentOrCard: true,
+                                context: 'rent',
                                 withEmoji: false,
                               })}
                             </span>
@@ -715,7 +763,7 @@ export default function BoardView({
                               </span>
                               <span className="font-bold text-[#F5F1E6] tabular-nums">
                                 {formatTileDrink(rentVal, intensity, drinkPreset, {
-                                  isRentOrCard: true,
+                                  context: 'rent',
                                   withEmoji: false,
                                 })}
                               </span>
@@ -762,7 +810,7 @@ export default function BoardView({
                               inspectedTile.rent[inspectedEligibility.nextLevel],
                               intensity,
                               drinkPreset,
-                              { isRentOrCard: true, withEmoji: false }
+                              { context: 'rent', withEmoji: false }
                             )}
                           </strong>
                         </p>

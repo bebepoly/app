@@ -184,7 +184,13 @@ export default function RankingView({
               </div>
 
               {/* Stats Breakdown */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+              <div
+                className={`grid gap-2 text-center ${
+                  gameState.modoIntensidad !== 'hardcore' || (stats.retosCompletados || 0) > 0
+                    ? 'grid-cols-2 sm:grid-cols-5'
+                    : 'grid-cols-2 sm:grid-cols-4'
+                }`}
+              >
                 <StatPill
                   icon={<TragoIcon className="w-4 h-4 text-[#E5A93C]" />}
                   value={stats.tragos || 0}
@@ -205,6 +211,13 @@ export default function RankingView({
                   value={stats.tragosRepartidos || 0}
                   label="Repartidos"
                 />
+                {(gameState.modoIntensidad !== 'hardcore' || (stats.retosCompletados || 0) > 0) && (
+                  <StatPill
+                    icon={<span aria-hidden="true">🎲</span>}
+                    value={stats.retosCompletados || 0}
+                    label="Retos"
+                  />
+                )}
               </div>
 
               {/* Manual Drink Adjustments (- and + >= 44x44px) */}

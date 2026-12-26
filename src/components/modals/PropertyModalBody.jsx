@@ -62,9 +62,16 @@ export function PropertyDeedHeader({ tile, badge, owner, titleId }) {
 }
 
 export function RentPreviewTable({ tile, intensity = 'normal', drinkPreset = 'clasico' }) {
+  const suaveNote =
+    intensity === 'suave' ? (
+      <p className="text-[11px] text-[#C4B5FD] pt-1.5 border-t border-[rgba(236,231,218,0.08)]">
+        En modo Suave, los alquileres también se pueden pagar con un reto.
+      </p>
+    ) : null;
+
   if (tile.type === 'calle' && Array.isArray(tile.rent)) {
     const upgradeCostLabel = formatTileDrink(tile.upgradeCost, intensity, drinkPreset, {
-      isRentOrCard: false,
+      context: 'upgrade',
       withEmoji: false,
     });
 
@@ -76,7 +83,7 @@ export function RentPreviewTable({ tile, intensity = 'normal', drinkPreset = 'cl
         <div className="space-y-1.5">
           {tile.rent.map((rentVal, idx) => {
             const rentLabel = formatTileDrink(rentVal, intensity, drinkPreset, {
-              isRentOrCard: true,
+              context: 'rent',
               withEmoji: false,
             });
             const label =
@@ -99,6 +106,7 @@ export function RentPreviewTable({ tile, intensity = 'normal', drinkPreset = 'cl
             );
           })}
         </div>
+        {suaveNote}
       </div>
     );
   }
@@ -121,22 +129,26 @@ export function RentPreviewTable({ tile, intensity = 'normal', drinkPreset = 'cl
                 }`}
               >
                 {formatTileDrink(rentVal, intensity, drinkPreset, {
-                  isRentOrCard: true,
+                  context: 'rent',
                   withEmoji: false,
                 })}
               </span>
             </div>
           ))}
         </div>
+        {suaveNote}
       </div>
     );
   }
 
   if (tile.type === 'servicio') {
     return (
-      <div className="rounded-2xl bg-[#0D110E] border border-[rgba(236,231,218,0.12)] p-3.5 text-xs text-[#B5B1A4] leading-relaxed">
-        {tile.actionText}
-        {intensity === 'hardcore' ? ' (x2 en modo Hardcore).' : '.'}
+      <div className="rounded-2xl bg-[#0D110E] border border-[rgba(236,231,218,0.12)] p-3.5 text-xs text-[#B5B1A4] leading-relaxed space-y-2">
+        <p>
+          {tile.actionText}
+          {intensity === 'hardcore' ? ' (reforzado en modo Hardcore).' : '.'}
+        </p>
+        {suaveNote}
       </div>
     );
   }
@@ -150,6 +162,7 @@ export default function PropertyModalBody({
   onResolveBuy,
   onResolveUpgrade,
   onResolveRent,
+  busy = false,
   titleId,
   haptics,
 }) {
@@ -209,7 +222,7 @@ export default function PropertyModalBody({
     const nextName = UPGRADE_NAMES[modal.nextLevel];
     const upgradeCostLabel = formatDrink(modal.drink, drinkPreset, { withEmoji: false });
     const nextRentLabel = formatTileDrink(tile.rent[modal.nextLevel], intensity, drinkPreset, {
-      isRentOrCard: true,
+      context: 'rent',
       withEmoji: false,
     });
 
@@ -308,15 +321,50 @@ export default function PropertyModalBody({
 
       <button
         type="button"
+        disabled={busy}
         onClick={() => {
           haptics?.penalty();
-          onResolveRent(modal.tileId, modal.ownerId, modal.drink);
+          onResolveRent(modal.tileId, modal.ownerId, modal.drink, 'drink');
         }}
-        className="w-full min-h-[48px] py-3.5 px-5 rounded-2xl bg-[#E05252] hover:bg-[#e56565] text-[#F5F1E6] font-display font-extrabold text-base flex items-center justify-center gap-2 transition cursor-pointer"
+        className="w-full min-h-[48px] py-3.5 px-5 rounded-2xl bg-[#E05252] hover:bg-[#e56565] disabled:opacity-50 text-[#F5F1E6] font-display font-extrabold text-base flex items-center justify-center gap-2 transition cursor-pointer disabled:cursor-not-allowed"
       >
         <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
-        <span>Bebido · Continuar</span>
+        <span>Beber {rentLabel} · Continuar</span>
       </button>
+
+      {intensity === 'suave' && modal.rentChallenge && (
+        <div className="rounded-2xl bg-[#1A1525] border border-[#9D7CE8]/50 p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#C4B5FD]">
+              O paga con un reto (Modo Suave)
+            </span>
+            {modal.rentChallenge.category && (
+              <span className="px-2.5 py-0.5 rounded-full bg-[#9D7CE8]/20 border border-[#9D7CE8]/45 text-[11px] font-bold text-[#DDD6FE]">
+                {modal.rentChallenge.category}
+              </span>
+            )}
+          </div>
+          <div className="space-y-1">
+            <p className="font-display text-base font-extrabold text-[#F5F1E6] leading-snug">
+              {modal.rentChallenge.title}
+            </p>
+            <p className="text-sm text-[#DDD6FE]/90 leading-relaxed">
+              {modal.rentChallenge.text}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              haptics?.confirm();
+              onResolveRent(modal.tileId, modal.ownerId, modal.drink, 'challenge');
+            }}
+            className="w-full min-h-[48px] py-3.5 px-5 rounded-2xl bg-[#7C5CD6] hover:bg-[#8E70E0] disabled:opacity-50 text-[#F5F1E6] font-display font-extrabold text-base flex items-center justify-center gap-2 transition cursor-pointer disabled:cursor-not-allowed"
+          >
+            <span>🎲 Reto cumplido (Sin beber)</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

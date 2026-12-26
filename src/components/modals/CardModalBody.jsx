@@ -11,8 +11,8 @@ import { getCardEffectiveDetails } from '../../data/cardsData';
 import {
   applyIntensity,
   formatDrink,
-  formatTileDrink,
   getPropertyBuyPoints,
+  scaleCardTragos,
 } from '../../utils/drinkEngine';
 import { getPlayerById, getPlayerDrunkScore } from '../../utils/gameEngine';
 import { SuddenDeathIcon, UberCarIcon } from '../icons/DrinkIcons';
@@ -86,12 +86,12 @@ export default function CardModalBody({
   const chupitoDrink = applyIntensity(
     { tragos: 0, mediosVasos: 0, chupitos: 1 },
     intensity,
-    { isRentOrCard: true }
+    { isRentOrCard: true, drinkPreset }
   );
   const medioVasoCardDrink = applyIntensity(
     { tragos: 0, mediosVasos: 1, chupitos: 0 },
     intensity,
-    { isRentOrCard: true }
+    { isRentOrCard: true, drinkPreset }
   );
 
   // C6 upgrades count
@@ -116,46 +116,64 @@ export default function CardModalBody({
     return BOARD_TILES[sorted[0]];
   }, [currentPlayer.propiedades]);
 
-  const perPropLabel = formatTileDrink(
-    { tragos: currentPlayer.propiedades.length * (card.amount || 1), mediosVasos: 0, chupitos: 0 },
-    intensity,
+  const perPropLabel = formatDrink(
+    {
+      tragos: scaleCardTragos(currentPlayer.propiedades.length * (card.amount || 1), intensity, drinkPreset),
+      mediosVasos: 0,
+      chupitos: 0,
+    },
     drinkPreset,
-    { isRentOrCard: true, withEmoji: false }
+    { withEmoji: false }
   );
 
-  const upgradeDrinkLabel = formatTileDrink(
-    { tragos: upgradeTotals.rawTotal, mediosVasos: 0, chupitos: 0 },
-    intensity,
+  const upgradeDrinkLabel = formatDrink(
+    {
+      tragos: scaleCardTragos(upgradeTotals.rawTotal, intensity, drinkPreset),
+      mediosVasos: 0,
+      chupitos: 0,
+    },
     drinkPreset,
-    { isRentOrCard: true, withEmoji: false }
+    { withEmoji: false }
   );
 
-  const skipDrinkLabel = formatTileDrink(
-    { tragos: card.drinkAmount || 3, mediosVasos: 0, chupitos: 0 },
-    intensity,
+  const skipDrinkLabel = formatDrink(
+    {
+      tragos: scaleCardTragos(card.drinkAmount || 3, intensity, drinkPreset),
+      mediosVasos: 0,
+      chupitos: 0,
+    },
     drinkPreset,
-    { isRentOrCard: true, withEmoji: false }
+    { withEmoji: false }
   );
 
-  const uberPayDrinkLabel = formatTileDrink(
-    { tragos: card.drinkAmount || 4, mediosVasos: 0, chupitos: 0 },
-    intensity,
+  const uberPayDrinkLabel = formatDrink(
+    {
+      tragos: scaleCardTragos(card.drinkAmount || 4, intensity, drinkPreset),
+      mediosVasos: 0,
+      chupitos: 0,
+    },
     drinkPreset,
-    { isRentOrCard: true, withEmoji: false }
+    { withEmoji: false }
   );
 
-  const leastDrunkDrinkLabel = formatTileDrink(
-    { tragos: card.amount || 3, mediosVasos: 0, chupitos: 0 },
-    intensity,
+  const leastDrunkDrinkLabel = formatDrink(
+    {
+      tragos: scaleCardTragos(card.amount || 3, intensity, drinkPreset),
+      mediosVasos: 0,
+      chupitos: 0,
+    },
     drinkPreset,
-    { isRentOrCard: true, withEmoji: false }
+    { withEmoji: false }
   );
 
-  const extraAllDrinkLabel = formatTileDrink(
-    { tragos: 1, mediosVasos: 0, chupitos: 0 },
-    intensity,
+  const extraAllDrinkLabel = formatDrink(
+    {
+      tragos: scaleCardTragos(1, intensity, drinkPreset),
+      mediosVasos: 0,
+      chupitos: 0,
+    },
     drinkPreset,
-    { isRentOrCard: true, withEmoji: false }
+    { withEmoji: false }
   );
 
   const deckColor = isSuerte ? '#D97736' : '#3E8EDE';
@@ -222,6 +240,51 @@ export default function CardModalBody({
       </div>
 
       {/* Effect-specific UI */}
+      {card.effect === 'PARTY_CHALLENGE' && (
+        <div className="space-y-3">
+          <div className="rounded-2xl bg-[#1A1525] border-2 border-[#9D7CE8]/55 p-4 text-center space-y-2.5">
+            <div className="flex items-center justify-center gap-2 flex-wrap">
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#9D7CE8]/25 border border-[#9D7CE8]/55 text-[11px] font-extrabold uppercase tracking-wider text-[#EDE9FE]">
+                ⚡ RETO DE PREVIA
+              </span>
+              {card.category && (
+                <span className="px-2.5 py-1 rounded-full bg-[#E5A93C]/20 border border-[#E5A93C]/45 text-[11px] font-bold text-[#FDE68A]">
+                  {card.category}
+                </span>
+              )}
+            </div>
+            <p className="text-base sm:text-lg font-bold text-[#F5F1E6] leading-snug">
+              {card.text}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                haptics?.confirm();
+                onResolve({ choice: 'complete_challenge' });
+              }}
+              className="w-full min-h-[52px] py-3.5 px-5 rounded-2xl bg-[#2D8A56] hover:bg-[#349b62] disabled:opacity-50 text-[#F5F1E6] font-display font-extrabold text-base transition cursor-pointer disabled:cursor-not-allowed"
+            >
+              ✅ Reto cumplido
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                haptics?.penalty();
+                onResolve({ choice: 'drink_fallback' });
+              }}
+              className="w-full min-h-[52px] py-3.5 px-5 rounded-2xl bg-[#E05252] hover:bg-[#e56565] disabled:opacity-50 text-[#F5F1E6] font-display font-extrabold text-base transition cursor-pointer disabled:cursor-not-allowed"
+            >
+              🍺 Paso / Fallé — Bebo {effective.fallbackText}
+            </button>
+          </div>
+        </div>
+      )}
+
       {card.effect === 'DRINK_PER_PROPERTY' && (
         <div className="rounded-2xl bg-[#0D110E] border border-[rgba(236,231,218,0.12)] p-4 text-center space-y-1">
           <p className="text-xs text-[#B5B1A4] tabular-nums">
@@ -820,6 +883,7 @@ export default function CardModalBody({
 
       {/* Default single confirm button for non-choice cards */}
       {![
+        'PARTY_CHALLENGE',
         'CHOICE_SKIP_OR_DRINK',
         'INFO_RULE_OR_DRINK',
         'CHOICE_LOSE_PROP_OR_MEDIO_VASO',

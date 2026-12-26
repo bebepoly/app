@@ -88,6 +88,7 @@ function ModalContent({
         modal={modal}
         titleId={titleId}
         haptics={haptics}
+        busy={busy}
         onConfirm={(allocations) => onResolveDistribute(modal, allocations)}
       />
     );
@@ -100,6 +101,9 @@ function ModalContent({
         modal={modal}
         titleId={titleId}
         haptics={haptics}
+        isOnlineRoom={isOnlineRoom}
+        myPlayerId={myPlayerId}
+        busy={busy}
         onResolveBuy={onResolveBuy}
         onResolveUpgrade={onResolveUpgrade}
         onResolveRent={onResolveRent}
