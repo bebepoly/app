@@ -6,6 +6,7 @@ export default defineSchema({
     code: v.string(),
     status: v.union(v.literal('lobby'), v.literal('playing'), v.literal('finished')),
     hostToken: v.string(),
+    screenHostToken: v.optional(v.string()),
     config: v.object({
       modoIntensidad: v.union(v.literal('suave'), v.literal('normal'), v.literal('hardcore')),
       endMode: v.union(v.literal('rondas'), v.literal('muerte_subita'), v.literal('infinita')),

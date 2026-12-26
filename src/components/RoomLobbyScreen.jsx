@@ -6,6 +6,7 @@ import {
   Copy,
   Play,
   Share2,
+  Tv,
   Users,
 } from 'lucide-react';
 import {
@@ -14,6 +15,7 @@ import {
   INTENSITY_MODES,
   PLAYER_COLORS,
 } from '../data/boardData';
+import { buildScreenShareUrl } from '../lib/convexClient';
 import ConfirmDialog from './ConfirmDialog';
 import GameConfigSelectors, { DICE_MODES, TokenColorPicker } from './GameConfigSelectors';
 import QrCodeCard from './QrCodeCard';
@@ -33,6 +35,7 @@ export default function RoomLobbyScreen({ online, haptics }) {
   const [nameDraft, setNameDraft] = useState(myPlayer?.nombre || '');
   const [nameDirty, setNameDirty] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const [tvLinkCopied, setTvLinkCopied] = useState(false);
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
@@ -52,6 +55,12 @@ export default function RoomLobbyScreen({ online, haptics }) {
     const timer = window.setTimeout(() => setFeedback(''), 2200);
     return () => window.clearTimeout(timer);
   }, [feedback]);
+
+  useEffect(() => {
+    if (!tvLinkCopied) return undefined;
+    const timer = window.setTimeout(() => setTvLinkCopied(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [tvLinkCopied]);
 
   if (!room) {
     const isNotFound = room === null;
@@ -127,6 +136,34 @@ export default function RoomLobbyScreen({ online, haptics }) {
       setFeedback('Enlace copiado');
     } catch {
       setFeedback('No se pudo copiar el enlace');
+    }
+  };
+
+  const handleCopyScreenUrl = async () => {
+    haptics?.tap();
+    const tvUrl = buildScreenShareUrl(room.code);
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(tvUrl);
+      } else {
+        throw new Error('Clipboard unavailable');
+      }
+      setTvLinkCopied(true);
+    } catch {
+      try {
+        const temp = document.createElement('textarea');
+        temp.value = tvUrl;
+        temp.setAttribute('readonly', '');
+        temp.style.position = 'fixed';
+        temp.style.opacity = '0';
+        document.body.appendChild(temp);
+        temp.select();
+        document.execCommand('copy');
+        document.body.removeChild(temp);
+        setTvLinkCopied(true);
+      } catch {
+        setFeedback('No se pudo copiar el enlace TV');
+      }
     }
   };
 
@@ -255,6 +292,24 @@ export default function RoomLobbyScreen({ online, haptics }) {
               <span>Compartir</span>
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={handleCopyScreenUrl}
+            className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#1E2621] hover:bg-[#27312B] border border-[rgba(236,231,218,0.12)] text-[#F5F1E6] text-xs font-bold inline-flex items-center justify-center gap-2 transition cursor-pointer"
+          >
+            {tvLinkCopied ? (
+              <>
+                <Check className="w-4 h-4 text-[#2D8A56]" aria-hidden="true" />
+                <span className="text-[#2D8A56]">¡Enlace TV copiado!</span>
+              </>
+            ) : (
+              <>
+                <Tv className="w-4 h-4 text-[#E5A93C]" aria-hidden="true" />
+                <span>Enlace para PC / TV</span>
+              </>
+            )}
+          </button>
 
           {feedback && (
             <p

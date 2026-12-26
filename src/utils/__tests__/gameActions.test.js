@@ -361,4 +361,43 @@ describe('gameActions & Phase 2 engine extensions', () => {
     expect(finished.state.phase).toBe('finished');
     expect(finished.state.finishReason).toBe('manual');
   });
+
+  it('supports screen-host FINISH_GAME with actorPlayerId=null only when isHost===true and blocks gameplay actions', () => {
+    const state = createNewGame(makePlayers(2));
+
+    // Screen host can finish game with actorPlayerId = null and isHost: true
+    const finished = applyGameAction(state, { type: 'FINISH_GAME' }, null, { isHost: true });
+    expect(finished.ok).toBe(true);
+    expect(finished.state.phase).toBe('finished');
+    expect(finished.state.finishReason).toBe('manual');
+
+    // Rejected when isHost is false
+    expect(applyGameAction(state, { type: 'FINISH_GAME' }, null, { isHost: false }).ok).toBe(false);
+
+    // Gameplay actions with actorPlayerId = null are rejected even with isHost: true
+    expect(
+      applyGameAction(
+        state,
+        { type: 'SUBMIT_DICE', total: 6, esDobles: false, diceValues: [2, 4] },
+        null,
+        { isHost: true }
+      ).ok
+    ).toBe(false);
+
+    const rolled = applyGameAction(
+      state,
+      { type: 'SUBMIT_DICE', total: 3, esDobles: false, diceValues: [1, 2] },
+      state.players[0].id
+    );
+    expect(rolled.ok).toBe(true);
+    expect(rolled.state.modalQueue[0].kind).toBe('buy');
+    expect(
+      applyGameAction(rolled.state, { type: 'RESOLVE_BUY', accept: true }, null, {
+        isHost: true,
+      }).ok
+    ).toBe(false);
+    expect(
+      applyGameAction(rolled.state, { type: 'PAY_BAIL' }, null, { isHost: true }).ok
+    ).toBe(false);
+  });
 });

@@ -17,12 +17,14 @@ import {
   Sun,
   Trash2,
   Trophy,
+  Tv,
   Undo2,
   Users,
   Vibrate,
   X,
 } from 'lucide-react';
 import { DRINK_PRESETS, END_GAME_MODES, INTENSITY_MODES, PLAYER_COLORS } from './data/boardData';
+import { buildScreenShareUrl } from './lib/convexClient';
 import { applyGameAction } from './utils/gameActions';
 import {
   adjustPlayerDrink,
@@ -78,6 +80,7 @@ const TradeModal = lazy(() => import('./components/TradeModal'));
 const AbandonModal = lazy(() => import('./components/AbandonModal'));
 const RoomLobbyScreen = lazy(() => import('./components/RoomLobbyScreen'));
 const PendingTradeModal = lazy(() => import('./components/PendingTradeModal'));
+const ScreenModeView = lazy(() => import('./components/ScreenModeView'));
 
 function getTokenTextColor(hex) {
   return PLAYER_COLORS.find((c) => c.hex === hex)?.textColor || '#12100B';
@@ -568,10 +571,47 @@ export default function App({ online = null }) {
     }
   };
 
+  const handleCopyScreenLink = async () => {
+    if (!online?.room?.code) return;
+    haptics.tap();
+    const url = buildScreenShareUrl(online.room.code);
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+      } else {
+        throw new Error('Clipboard unavailable');
+      }
+      showToast('Enlace de Modo Pantalla (PC/TV) copiado', 'success', 2600);
+    } catch {
+      try {
+        const temp = document.createElement('textarea');
+        temp.value = url;
+        temp.setAttribute('readonly', '');
+        temp.style.position = 'fixed';
+        temp.style.opacity = '0';
+        document.body.appendChild(temp);
+        temp.select();
+        document.execCommand('copy');
+        document.body.removeChild(temp);
+        showToast('Enlace de Modo Pantalla (PC/TV) copiado', 'success', 2600);
+      } catch {
+        showToast('No se pudo copiar el enlace TV', 'error', 2600);
+      }
+    }
+  };
+
   const uberPlayers = useMemo(() => {
     if (!activeGameState?.players) return [];
     return activeGameState.players.filter((p) => (p.uberRondas || 0) > 0);
   }, [activeGameState?.players]);
+
+  if (online?.isScreenMode) {
+    return (
+      <Suspense fallback={<ScreenSkeleton />}>
+        <ScreenModeView online={online} />
+      </Suspense>
+    );
+  }
 
   if (isReconnectingOnline) {
     return (
@@ -728,18 +768,29 @@ export default function App({ online = null }) {
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              {/* Online Room Code Chip */}
+              {/* Online Room Code Chip + Screen Mode Share */}
               {isOnlineRoom && online?.room?.code && (
-                <button
-                  type="button"
-                  onClick={handleCopyRoomCode}
-                  aria-label={`Copiar código de sala ${online.room.code}`}
-                  title="Toca para copiar el código de sala"
-                  className="min-h-[44px] px-2.5 py-1.5 rounded-xl bg-[#151B17] hover:bg-[#1E2621] border border-[rgba(236,231,218,0.14)] text-[#E5A93C] text-xs font-extrabold tracking-widest tabular-nums flex items-center gap-1.5 transition cursor-pointer"
-                >
-                  <span>{online.room.code}</span>
-                  <Copy className="w-3.5 h-3.5 text-[#B5B1A4]" aria-hidden="true" />
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={handleCopyRoomCode}
+                    aria-label={`Copiar código de sala ${online.room.code}`}
+                    title="Toca para copiar el código de sala"
+                    className="min-h-[44px] px-2.5 py-1.5 rounded-xl bg-[#151B17] hover:bg-[#1E2621] border border-[rgba(236,231,218,0.14)] text-[#E5A93C] text-xs font-extrabold tracking-widest tabular-nums flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    <span>{online.room.code}</span>
+                    <Copy className="w-3.5 h-3.5 text-[#B5B1A4]" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyScreenLink}
+                    aria-label="Copiar enlace para PC / TV"
+                    title="Copiar enlace para PC / TV"
+                    className="min-h-[44px] min-w-[44px] rounded-xl bg-[#151B17] hover:bg-[#1E2621] border border-[rgba(236,231,218,0.14)] text-[#E5A93C] flex items-center justify-center transition cursor-pointer"
+                  >
+                    <Tv className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </>
               )}
 
               {/* Parking Pot Pill */}
