@@ -10,6 +10,7 @@ import {
   RotateCcw,
   Smartphone,
   Trash2,
+  Tv,
   Users,
 } from 'lucide-react';
 import {
@@ -51,8 +52,13 @@ export default function SetupScreen({
 }) {
   const initialCode = normalizeRoomCodeInput(online?.initialJoinCode);
 
-  const [playMode, setPlayMode] = useState(initialCode ? 'online' : 'local');
+  const [playMode, setPlayMode] = useState(() => {
+    if (!online?.configured && online?.initialScreenMode) return 'screen';
+    return initialCode ? 'online' : 'local';
+  });
   const [onlineSubTab, setOnlineSubTab] = useState(initialCode ? 'join' : 'create');
+  const [screenSubTab, setScreenSubTab] = useState('create');
+  const [formError, setFormError] = useState('');
 
   // Local mode state
   const nextIdRef = useRef(5);
@@ -84,6 +90,14 @@ export default function SetupScreen({
   const [onlineIntensity, setOnlineIntensity] = useState('normal');
   const [onlineEndMode, setOnlineEndMode] = useState('rondas');
   const [onlineMaxRounds, setOnlineMaxRounds] = useState(10);
+
+  // Screen (TV / PC Host) mode state
+  const [watchCode, setWatchCode] = useState(initialCode);
+  const [screenDiceMode, setScreenDiceMode] = useState('digital');
+  const [screenDrinkPreset, setScreenDrinkPreset] = useState('clasico');
+  const [screenIntensity, setScreenIntensity] = useState('normal');
+  const [screenEndMode, setScreenEndMode] = useState('rondas');
+  const [screenMaxRounds, setScreenMaxRounds] = useState(10);
 
   useEffect(() => {
     const normalized = normalizeRoomCodeInput(online?.initialJoinCode);
@@ -234,8 +248,41 @@ export default function SetupScreen({
     });
   };
 
+  const handleCreateScreenSubmit = async (e) => {
+    e.preventDefault();
+    if (!online?.configured || online.busy) return;
+    setFormError('');
+    online.clearError?.();
+    await online.createScreenRoom?.({
+      config: {
+        diceMode: screenDiceMode,
+        drinkPreset: screenDrinkPreset,
+        modoIntensidad: screenIntensity,
+        endMode: screenEndMode,
+        maxRounds: screenMaxRounds,
+      },
+    });
+  };
+
+  const handleWatchScreenSubmit = async (e) => {
+    e.preventDefault();
+    if (!online?.configured || online.busy) return;
+    const cleanedCode = normalizeRoomCodeInput(watchCode);
+    if (cleanedCode.length !== 4) {
+      setFormError('Introduce un código de sala válido de 4 letras o números.');
+      return;
+    }
+    setFormError('');
+    online.clearError?.();
+    await online.watchRoomAsScreen?.(cleanedCode);
+  };
+
   const shownPresetId =
-    playMode === 'online' && onlineSubTab === 'create' ? onlineDrinkPreset : drinkPreset;
+    playMode === 'online' && onlineSubTab === 'create'
+      ? onlineDrinkPreset
+      : playMode === 'screen' && screenSubTab === 'create'
+        ? screenDrinkPreset
+        : drinkPreset;
   const activePreset = DRINK_PRESETS[shownPresetId] || DRINK_PRESETS.clasico;
 
   const canJoinSubmit =
@@ -246,6 +293,13 @@ export default function SetupScreen({
 
   const canCreateSubmit =
     Boolean(online?.configured) && onlineName.trim().length > 0 && !online?.busy;
+
+  const canWatchSubmit =
+    Boolean(online?.configured) &&
+    normalizeRoomCodeInput(watchCode).length === 4 &&
+    !online?.busy;
+
+  const displayedError = formError || online?.error || '';
 
   return (
     <div className="min-h-dvh bg-[#0D110E] text-[#F5F1E6] flex flex-col items-center px-4 py-6 pt-safe pb-safe">
@@ -284,39 +338,58 @@ export default function SetupScreen({
         <div
           role="group"
           aria-label="Modo de juego"
-          className="grid grid-cols-2 gap-2 p-1.5 rounded-2xl bg-[#151B17] border border-[rgba(236,231,218,0.10)]"
+          className="grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl bg-[#151B17] border border-[rgba(236,231,218,0.10)]"
         >
           <button
             type="button"
             aria-pressed={playMode === 'local'}
             onClick={() => {
               setPlayMode('local');
+              setFormError('');
               online?.clearError?.();
             }}
-            className={`min-h-[44px] px-3 py-2 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 transition cursor-pointer ${
+            className={`min-h-[44px] px-2 py-2 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
               playMode === 'local'
                 ? 'bg-[#E5A93C] text-[#12100B]'
                 : 'text-[#B5B1A4] hover:text-[#F5F1E6] hover:bg-[#1E2621]'
             }`}
           >
-            <Smartphone className="w-4 h-4" aria-hidden="true" />
-            <span>En este móvil</span>
+            <Smartphone className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">En este móvil</span>
           </button>
           <button
             type="button"
             aria-pressed={playMode === 'online'}
             onClick={() => {
               setPlayMode('online');
+              setFormError('');
               online?.clearError?.();
             }}
-            className={`min-h-[44px] px-3 py-2 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 transition cursor-pointer ${
+            className={`min-h-[44px] px-2 py-2 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
               playMode === 'online'
                 ? 'bg-[#E5A93C] text-[#12100B]'
                 : 'text-[#B5B1A4] hover:text-[#F5F1E6] hover:bg-[#1E2621]'
             }`}
           >
-            <Globe className="w-4 h-4" aria-hidden="true" />
-            <span>Sala online</span>
+            <Globe className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">Sala online</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={playMode === 'screen'}
+            onClick={() => {
+              setPlayMode('screen');
+              setFormError('');
+              online?.clearError?.();
+            }}
+            className={`min-h-[44px] px-2 py-2 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              playMode === 'screen'
+                ? 'bg-[#E5A93C] text-[#12100B]'
+                : 'text-[#B5B1A4] hover:text-[#F5F1E6] hover:bg-[#1E2621]'
+            }`}
+          >
+            <Tv className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">Pantalla TV</span>
           </button>
         </div>
 
@@ -552,6 +625,146 @@ export default function SetupScreen({
               <span>Jugar en este móvil</span>
             </button>
           </section>
+        ) : playMode === 'screen' ? (
+          <div className="space-y-6">
+            <section className="rounded-3xl bg-[#151B17] border border-[rgba(236,231,218,0.12)] p-4 space-y-2">
+              <div className="flex items-center gap-2.5">
+                <span className="w-9 h-9 rounded-xl bg-[#E5A93C]/15 border border-[#E5A93C]/35 text-[#E5A93C] flex items-center justify-center shrink-0">
+                  <Tv className="w-5 h-5" aria-hidden="true" />
+                </span>
+                <div>
+                  <h2 className="font-display text-lg font-extrabold text-[#F5F1E6] leading-tight">
+                    Modo Pantalla / TV
+                  </h2>
+                  <p className="text-xs text-[#B5B1A4] mt-0.5 leading-relaxed">
+                    Usa este PC o TV para ver el tablero y los eventos en grande mientras todos juegan desde sus móviles.
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            {/* Sub-tabs: Crear sala en esta pantalla vs Conectar a una sala */}
+            <div
+              role="group"
+              aria-label="Acción en modo pantalla"
+              className="grid grid-cols-2 gap-2"
+            >
+              <button
+                type="button"
+                aria-pressed={screenSubTab === 'create'}
+                onClick={() => {
+                  setScreenSubTab('create');
+                  setFormError('');
+                  online.clearError?.();
+                }}
+                className={`min-h-[44px] px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold transition cursor-pointer ${
+                  screenSubTab === 'create'
+                    ? 'bg-[#1E2621] border-[#E5A93C] text-[#F5F1E6]'
+                    : 'bg-[#151B17] border-[rgba(236,231,218,0.10)] text-[#B5B1A4] hover:bg-[#1E2621]'
+                }`}
+              >
+                Crear sala en esta pantalla
+              </button>
+              <button
+                type="button"
+                aria-pressed={screenSubTab === 'watch'}
+                onClick={() => {
+                  setScreenSubTab('watch');
+                  setFormError('');
+                  online.clearError?.();
+                }}
+                className={`min-h-[44px] px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold transition cursor-pointer ${
+                  screenSubTab === 'watch'
+                    ? 'bg-[#1E2621] border-[#E5A93C] text-[#F5F1E6]'
+                    : 'bg-[#151B17] border-[rgba(236,231,218,0.10)] text-[#B5B1A4] hover:bg-[#1E2621]'
+                }`}
+              >
+                Conectar a una sala
+              </button>
+            </div>
+
+            {displayedError && (
+              <div
+                role="alert"
+                className="rounded-2xl bg-[#E05252]/12 border border-[#E05252]/40 p-3.5 flex items-start gap-2 text-xs text-[#F5F1E6]"
+              >
+                <AlertCircle className="w-4 h-4 text-[#E05252] shrink-0 mt-0.5" aria-hidden="true" />
+                <p className="leading-relaxed">{displayedError}</p>
+              </div>
+            )}
+
+            {screenSubTab === 'create' ? (
+              <form onSubmit={handleCreateScreenSubmit} className="space-y-5" noValidate>
+                <GameConfigSelectors
+                  diceMode={screenDiceMode}
+                  drinkPreset={screenDrinkPreset}
+                  modoIntensidad={screenIntensity}
+                  endMode={screenEndMode}
+                  maxRounds={screenMaxRounds}
+                  disabled={online.busy}
+                  onChangeDiceMode={setScreenDiceMode}
+                  onChangeDrinkPreset={setScreenDrinkPreset}
+                  onChangeIntensity={setScreenIntensity}
+                  onChangeEndMode={setScreenEndMode}
+                  onChangeMaxRounds={setScreenMaxRounds}
+                />
+
+                <p className="text-xs text-[#939083] text-center px-2 leading-relaxed">
+                  Esta pantalla no ocupa plaza de jugador. El primer móvil que entre también podrá cambiar reglas e iniciar.
+                </p>
+
+                <button
+                  type="submit"
+                  disabled={!online?.configured || online.busy}
+                  className="w-full min-h-[52px] py-3.5 px-6 rounded-2xl bg-[#E5A93C] hover:bg-[#ebb655] disabled:bg-[#1E2621] disabled:text-[#939083] active:scale-[0.99] text-[#12100B] font-display font-extrabold text-lg tracking-tight flex items-center justify-center gap-2.5 shadow-[0_10px_28px_rgba(0,0,0,0.45)] disabled:shadow-none transition cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <Tv className="w-5 h-5" aria-hidden="true" />
+                  <span>{online.busy ? 'Creando pantalla...' : 'Crear sala en pantalla'}</span>
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleWatchScreenSubmit} className="space-y-5" noValidate>
+                <section className="rounded-3xl bg-[#151B17] border border-[rgba(236,231,218,0.12)] p-4 space-y-3">
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="watch-room-code"
+                      className="block text-xs font-bold uppercase tracking-wider text-[#B5B1A4]"
+                    >
+                      Código de sala
+                    </label>
+                    <input
+                      id="watch-room-code"
+                      type="text"
+                      value={watchCode}
+                      onChange={(e) => {
+                        setWatchCode(normalizeRoomCodeInput(e.target.value));
+                        setFormError('');
+                        online.clearError?.();
+                      }}
+                      maxLength={4}
+                      autoCapitalize="characters"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      placeholder="ABCD"
+                      className="w-full min-h-[52px] bg-[#1E2621] border border-[rgba(236,231,218,0.14)] focus:border-[#E5A93C] focus:outline-none rounded-xl px-4 py-2.5 text-center font-display text-base font-extrabold uppercase tracking-[0.2em] text-[#E5A93C] placeholder:text-[#939083]/50"
+                    />
+                  </div>
+                  <p className="text-xs text-[#939083] text-center leading-relaxed">
+                    Conecta esta TV o PC como espectador a una sala en espera o ya empezada.
+                  </p>
+                </section>
+
+                <button
+                  type="submit"
+                  disabled={!canWatchSubmit}
+                  className="w-full min-h-[52px] py-3.5 px-6 rounded-2xl bg-[#E5A93C] hover:bg-[#ebb655] disabled:bg-[#1E2621] disabled:text-[#939083] active:scale-[0.99] text-[#12100B] font-display font-extrabold text-lg tracking-tight flex items-center justify-center gap-2.5 shadow-[0_10px_28px_rgba(0,0,0,0.45)] disabled:shadow-none transition cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <Tv className="w-5 h-5" aria-hidden="true" />
+                  <span>{online.busy ? 'Conectando...' : 'Abrir tablero en pantalla'}</span>
+                </button>
+              </form>
+            )}
+          </div>
         ) : (
           <div className="space-y-6">
             {/* Sub-tabs: Crear sala vs Unirse con código */}

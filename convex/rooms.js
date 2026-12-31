@@ -112,6 +112,16 @@ function sanitizeLobbyPlayers(lobbyPlayers) {
   return (lobbyPlayers || []).map(({ token: _token, ...publicFields }) => publicFields);
 }
 
+function isRoomScreenHost(room, playerToken) {
+  return Boolean(playerToken && room?.screenHostToken && room.screenHostToken === playerToken);
+}
+
+function isRoomHost(room, playerToken) {
+  return Boolean(
+    playerToken && (room?.hostToken === playerToken || isRoomScreenHost(room, playerToken))
+  );
+}
+
 export const getRoom = queryGeneric({
   args: {
     code: v.string(),
@@ -129,7 +139,9 @@ export const getRoom = queryGeneric({
       status: room.status,
       config: room.config,
       myPlayerId: me ? me.id : null,
-      isHost: Boolean(token && room.hostToken === token),
+      isHost: isRoomHost(room, token),
+      isScreenHost: isRoomScreenHost(room, token),
+      hasScreenHost: Boolean(room.screenHostToken),
       lobbyPlayers: sanitizeLobbyPlayers(room.lobbyPlayers),
       gameState: room.gameState ?? null,
       version: room.version,
@@ -140,16 +152,18 @@ export const getRoom = queryGeneric({
 
 export const createRoom = mutationGeneric({
   args: {
-    nombre: v.string(),
+    nombre: v.optional(v.string()),
     colorFicha: v.optional(v.string()),
     config: v.optional(v.any()),
+    asScreen: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const now = Date.now();
     await cleanupExpiredBatch(ctx, now, 10);
 
-    const nombre = sanitizePlayerName(args.nombre);
-    if (!nombre) {
+    const asScreen = args.asScreen === true;
+    const nombre = asScreen ? '' : sanitizePlayerName(args.nombre);
+    if (!asScreen && !nombre) {
       throw new Error('Debes indicar tu nombre para crear la sala.');
     }
 
@@ -164,6 +178,35 @@ export const createRoom = mutationGeneric({
     }
     if (!code) {
       throw new Error('No se pudo generar un código de sala libre. Inténtalo de nuevo.');
+    }
+
+    if (asScreen) {
+      const screenToken = generateToken();
+      const rawConfig = args.config && typeof args.config === 'object' ? args.config : {};
+      const config = normalizeConfig({
+        ...rawConfig,
+        diceMode: rawConfig.diceMode ?? 'digital',
+      });
+
+      await ctx.db.insert('rooms', {
+        code,
+        status: 'lobby',
+        hostToken: screenToken,
+        screenHostToken: screenToken,
+        config,
+        lobbyPlayers: [],
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+        expiresAt: now + ROOM_TTL_MS,
+      });
+
+      return {
+        code,
+        playerToken: screenToken,
+        playerId: null,
+        role: 'screen',
+      };
     }
 
     const hostToken = generateToken();
@@ -197,6 +240,7 @@ export const createRoom = mutationGeneric({
       code,
       playerToken: hostToken,
       playerId,
+      role: 'player',
     };
   },
 });
@@ -253,6 +297,8 @@ export const joinRoom = mutationGeneric({
     const playerToken = generateToken();
     const playerId = generatePlayerId(room.lobbyPlayers.length);
     const colorFicha = pickAvailableColor(room.lobbyPlayers, args.colorFicha);
+    const isFirstPlayerWithScreen =
+      room.lobbyPlayers.length === 0 && Boolean(room.screenHostToken);
 
     const nextPlayers = [
       ...room.lobbyPlayers,
@@ -261,13 +307,14 @@ export const joinRoom = mutationGeneric({
         token: playerToken,
         nombre,
         colorFicha,
-        isHost: false,
+        isHost: isFirstPlayerWithScreen,
         joinedAt: now,
         lastSeenAt: now,
       },
     ];
 
     await ctx.db.patch(room._id, {
+      hostToken: isFirstPlayerWithScreen ? playerToken : room.hostToken,
       lobbyPlayers: nextPlayers,
       version: room.version + 1,
       updatedAt: now,
@@ -360,7 +407,7 @@ export const updateRoomConfig = mutationGeneric({
     if (!room) {
       throw new Error('Sala no encontrada.');
     }
-    if (room.hostToken !== args.playerToken) {
+    if (!isRoomHost(room, args.playerToken)) {
       throw new Error('Solo el anfitrión puede modificar las reglas de la sala.');
     }
     if (room.status !== 'lobby') {
@@ -391,6 +438,29 @@ export const leaveRoom = mutationGeneric({
     if (!room) {
       return { left: false, deleted: false };
     }
+
+    if (isRoomScreenHost(room, args.playerToken)) {
+      if (room.status === 'lobby' && room.lobbyPlayers.length === 0) {
+        await ctx.db.delete(room._id);
+        return { left: true, deleted: true };
+      }
+
+      const patch = {
+        screenHostToken: undefined,
+        version: room.version + 1,
+        updatedAt: now,
+        expiresAt: now + ROOM_TTL_MS,
+      };
+
+      if (room.hostToken === args.playerToken && room.lobbyPlayers.length > 0) {
+        patch.hostToken = room.lobbyPlayers[0].token;
+        patch.lobbyPlayers = room.lobbyPlayers.map((p, idx) => ({ ...p, isHost: idx === 0 }));
+      }
+
+      await ctx.db.patch(room._id, patch);
+      return { left: true, deleted: false };
+    }
+
     if (room.status !== 'lobby') {
       throw new Error('En partida debes usar "Abandonar partida".');
     }
@@ -402,6 +472,16 @@ export const leaveRoom = mutationGeneric({
 
     const remaining = room.lobbyPlayers.filter((p) => p.token !== args.playerToken);
     if (remaining.length === 0) {
+      if (room.screenHostToken) {
+        await ctx.db.patch(room._id, {
+          hostToken: room.screenHostToken,
+          lobbyPlayers: [],
+          version: room.version + 1,
+          updatedAt: now,
+          expiresAt: now + ROOM_TTL_MS,
+        });
+        return { left: true, deleted: false };
+      }
       await ctx.db.delete(room._id);
       return { left: true, deleted: true };
     }
@@ -436,7 +516,7 @@ export const startGame = mutationGeneric({
     if (!room) {
       throw new Error('Sala no encontrada.');
     }
-    if (room.hostToken !== args.playerToken) {
+    if (!isRoomHost(room, args.playerToken)) {
       throw new Error('Solo el anfitrión puede iniciar la partida.');
     }
     if (room.status !== 'lobby') {
@@ -488,12 +568,20 @@ export const dispatchAction = mutationGeneric({
       throw new Error('La partida no está activa.');
     }
 
-    const player = room.lobbyPlayers.find((p) => p.token === args.playerToken);
-    if (!player) {
-      throw new Error('No tienes autorización en esta sala.');
+    const isScreenHost = isRoomScreenHost(room, args.playerToken);
+    const isHost = isRoomHost(room, args.playerToken);
+
+    let actorPlayerId = null;
+    if (isScreenHost && args.action?.type === 'FINISH_GAME') {
+      actorPlayerId = null;
+    } else {
+      const player = room.lobbyPlayers.find((p) => p.token === args.playerToken);
+      if (!player) {
+        throw new Error('No tienes autorización en esta sala.');
+      }
+      actorPlayerId = player.id;
     }
 
-    const isHost = room.hostToken === args.playerToken;
     let resolvedAction = args.action;
 
     if (args.action?.type === 'ROLL_DIGITAL_DICE') {
@@ -502,7 +590,7 @@ export const dispatchAction = mutationGeneric({
       resolvedAction = { type: 'ROLL_DIGITAL_DICE', d1, d2 };
     }
 
-    const result = applyGameAction(room.gameState, resolvedAction, player.id, { isHost, now });
+    const result = applyGameAction(room.gameState, resolvedAction, actorPlayerId, { isHost, now });
     if (!result.ok) {
       throw new Error(result.error || 'Acción no permitida.');
     }
@@ -567,7 +655,7 @@ export const rematch = mutationGeneric({
     if (!room) {
       throw new Error('Sala no encontrada.');
     }
-    if (room.hostToken !== args.playerToken) {
+    if (!isRoomHost(room, args.playerToken)) {
       throw new Error('Solo el anfitrión puede reiniciar la sala para revancha.');
     }
     if (room.status !== 'finished') {

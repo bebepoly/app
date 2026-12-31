@@ -3,6 +3,7 @@ import { useMutation, useQuery } from 'convex/react';
 import {
   clearRoomSession,
   getRoomCodeFromUrl,
+  getScreenModeFromUrl,
   loadRoomSession,
   roomsApi,
   saveRoomSession,
@@ -10,6 +11,65 @@ import {
 } from '../lib/convexClient';
 
 const HEARTBEAT_INTERVAL_MS = 25000;
+
+export function resolveInitialRoomSession(loadedSession, urlCode, isScreenUrl) {
+  if (isScreenUrl && urlCode) {
+    if (
+      loadedSession &&
+      loadedSession.role === 'screen' &&
+      loadedSession.code === urlCode
+    ) {
+      return loadedSession;
+    }
+    return {
+      code: urlCode,
+      playerToken: null,
+      playerId: null,
+      role: 'screen',
+      ephemeral: true,
+    };
+  }
+  return loadedSession;
+}
+
+export function resolveWatchScreenSession(normalizedCode, currentSession, storedSession) {
+  const hasStoredPlayer = storedSession?.role === 'player';
+  const preservedToken =
+    currentSession &&
+    currentSession.role === 'screen' &&
+    currentSession.code === normalizedCode &&
+    currentSession.playerToken
+      ? currentSession.playerToken
+      : storedSession &&
+          storedSession.role === 'screen' &&
+          storedSession.code === normalizedCode &&
+          storedSession.playerToken
+        ? storedSession.playerToken
+        : null;
+
+  if (hasStoredPlayer) {
+    return {
+      session: {
+        code: normalizedCode,
+        playerToken: null,
+        playerId: null,
+        role: 'screen',
+        ephemeral: true,
+      },
+      shouldPersist: false,
+    };
+  }
+
+  return {
+    session: {
+      code: normalizedCode,
+      playerToken: preservedToken,
+      playerId: null,
+      role: 'screen',
+    },
+    shouldPersist: true,
+  };
+}
 
 function extractErrorMessage(err) {
   const raw = typeof err?.message === 'string' ? err.message : '';
@@ -40,10 +100,15 @@ export function createOfflineRoomController(initialCode = null) {
     session: null,
     room: null,
     initialJoinCode: resolvedCode,
+    initialScreenMode: getScreenModeFromUrl(),
+    isScreenMode: false,
+    isScreenHost: false,
     busy: false,
     error: null,
     clearError: () => {},
     createRoom: unavailable,
+    createScreenRoom: unavailable,
+    watchRoomAsScreen: unavailable,
     joinRoom: unavailable,
     updateLobbyPlayer: unavailable,
     updateRoomConfig: unavailable,
@@ -59,8 +124,11 @@ export function createOfflineRoomController(initialCode = null) {
 }
 
 export function useConvexRoomController() {
-  const [session, setSession] = useState(() => loadRoomSession());
   const [urlRoomCode, setUrlRoomCode] = useState(() => getRoomCodeFromUrl());
+  const [urlScreenMode, setUrlScreenMode] = useState(() => getScreenModeFromUrl());
+  const [session, setSession] = useState(() =>
+    resolveInitialRoomSession(loadRoomSession(), getRoomCodeFromUrl(), getScreenModeFromUrl())
+  );
   const [pendingCount, setPendingCount] = useState(0);
   const [error, setError] = useState(null);
 
@@ -79,7 +147,11 @@ export function useConvexRoomController() {
 
   const room = useQuery(
     roomsApi.getRoom,
-    session ? { code: session.code, playerToken: session.playerToken } : 'skip'
+    session
+      ? session.playerToken
+        ? { code: session.code, playerToken: session.playerToken }
+        : { code: session.code }
+      : 'skip'
   );
 
   const roomRef = useRef(room);
@@ -87,23 +159,39 @@ export function useConvexRoomController() {
 
   useEffect(() => {
     const handlePopState = () => {
-      setUrlRoomCode(getRoomCodeFromUrl());
+      const nextCode = getRoomCodeFromUrl();
+      const nextScreen = getScreenModeFromUrl();
+      setUrlRoomCode(nextCode);
+      setUrlScreenMode(nextScreen);
+      if (nextScreen && nextCode) {
+        const current = sessionRef.current;
+        const alreadyScreenForCode =
+          current?.role === 'screen' && current.code === nextCode;
+        if (!alreadyScreenForCode) {
+          setSession(resolveInitialRoomSession(loadRoomSession(), nextCode, true));
+        }
+      }
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
   const initialJoinCode =
-    urlRoomCode && (!session || urlRoomCode !== session.code) ? urlRoomCode : null;
+    urlRoomCode && !urlScreenMode && (!session || urlRoomCode !== session.code)
+      ? urlRoomCode
+      : null;
 
   const clearError = useCallback(() => {
     setError(null);
   }, []);
 
   const clearLocalRoomSession = useCallback(() => {
-    clearRoomSession();
+    if (!sessionRef.current?.ephemeral) {
+      clearRoomSession();
+    }
     setRoomCodeInUrl(null);
     setUrlRoomCode(null);
+    setUrlScreenMode(false);
     setSession(null);
     setError(null);
   }, []);
@@ -131,15 +219,64 @@ export function useConvexRoomController() {
           code: res.code,
           playerToken: res.playerToken,
           playerId: res.playerId,
+          role: 'player',
         };
         saveRoomSession(nextSession);
-        setRoomCodeInUrl(res.code);
+        setRoomCodeInUrl(res.code, { screen: false });
         setUrlRoomCode(res.code);
+        setUrlScreenMode(false);
         setSession(nextSession);
         return res;
       }),
     [createRoomMutation, runBusy]
   );
+
+  const createScreenRoom = useCallback(
+    ({ config } = {}) =>
+      runBusy(async () => {
+        const res = await createRoomMutation({ asScreen: true, config });
+        const nextSession = {
+          code: res.code,
+          playerToken: res.playerToken,
+          playerId: null,
+          role: 'screen',
+        };
+        saveRoomSession(nextSession);
+        setRoomCodeInUrl(res.code, { screen: true });
+        setUrlRoomCode(res.code);
+        setUrlScreenMode(true);
+        setSession(nextSession);
+        return res;
+      }),
+    [createRoomMutation, runBusy]
+  );
+
+  const watchRoomAsScreen = useCallback((code) => {
+    const normalizedCode = String(code || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 4);
+    if (normalizedCode.length !== 4) {
+      const message = 'Introduce un código de sala válido de 4 caracteres.';
+      setError(message);
+      return { ok: false, error: message };
+    }
+    const { session: nextSession, shouldPersist } = resolveWatchScreenSession(
+      normalizedCode,
+      sessionRef.current,
+      loadRoomSession()
+    );
+    if (shouldPersist) {
+      saveRoomSession(nextSession);
+    }
+    setRoomCodeInUrl(normalizedCode, { screen: true });
+    setUrlRoomCode(normalizedCode);
+    setUrlScreenMode(true);
+    setSession(nextSession);
+    setError(null);
+    return { ok: true, code: normalizedCode };
+  }, []);
 
   const joinRoom = useCallback(
     ({ code, nombre, colorFicha }) =>
@@ -149,7 +286,10 @@ export function useConvexRoomController() {
           .toUpperCase();
         const currentSession = sessionRef.current;
         const playerToken =
-          currentSession && currentSession.code === normalizedCode
+          currentSession &&
+          currentSession.role !== 'screen' &&
+          currentSession.code === normalizedCode &&
+          currentSession.playerToken
             ? currentSession.playerToken
             : undefined;
 
@@ -163,10 +303,12 @@ export function useConvexRoomController() {
           code: res.code,
           playerToken: res.playerToken,
           playerId: res.playerId,
+          role: 'player',
         };
         saveRoomSession(nextSession);
-        setRoomCodeInUrl(res.code);
+        setRoomCodeInUrl(res.code, { screen: false });
         setUrlRoomCode(res.code);
+        setUrlScreenMode(false);
         setSession(nextSession);
         return res;
       }),
@@ -176,7 +318,7 @@ export function useConvexRoomController() {
   const updateLobbyPlayer = useCallback(
     ({ nombre, colorFicha }) => {
       const current = sessionRef.current;
-      if (!current) {
+      if (!current?.playerToken) {
         return Promise.resolve({ ok: false, error: 'No hay sesión de sala activa.' });
       }
       return runBusy(() =>
@@ -194,7 +336,7 @@ export function useConvexRoomController() {
   const updateRoomConfig = useCallback(
     (config) => {
       const current = sessionRef.current;
-      if (!current) {
+      if (!current?.playerToken) {
         return Promise.resolve({ ok: false, error: 'No hay sesión de sala activa.' });
       }
       return runBusy(() =>
@@ -215,7 +357,14 @@ export function useConvexRoomController() {
     setPendingCount((c) => c + 1);
     setError(null);
     try {
-      if (current && currentRoom?.status === 'lobby') {
+      if (current?.role === 'screen') {
+        if (current.playerToken) {
+          await leaveRoomMutation({
+            code: current.code,
+            playerToken: current.playerToken,
+          });
+        }
+      } else if (current?.playerToken && currentRoom?.status === 'lobby') {
         await leaveRoomMutation({
           code: current.code,
           playerToken: current.playerToken,
@@ -227,9 +376,12 @@ export function useConvexRoomController() {
       setError(message);
       return { ok: false, error: message };
     } finally {
-      clearRoomSession();
+      if (!current?.ephemeral) {
+        clearRoomSession();
+      }
       setRoomCodeInUrl(null);
       setUrlRoomCode(null);
+      setUrlScreenMode(false);
       setSession(null);
       setPendingCount((c) => Math.max(0, c - 1));
     }
@@ -237,7 +389,7 @@ export function useConvexRoomController() {
 
   const startGame = useCallback(() => {
     const current = sessionRef.current;
-    if (!current) {
+    if (!current?.playerToken) {
       return Promise.resolve({ ok: false, error: 'No hay sesión de sala activa.' });
     }
     return runBusy(() =>
@@ -251,7 +403,7 @@ export function useConvexRoomController() {
   const dispatchAction = useCallback(
     (action) => {
       const current = sessionRef.current;
-      if (!current) {
+      if (!current?.playerToken) {
         return Promise.resolve({ ok: false, error: 'No hay sesión de sala activa.' });
       }
       return runBusy(() =>
@@ -267,7 +419,7 @@ export function useConvexRoomController() {
 
   const rematch = useCallback(() => {
     const current = sessionRef.current;
-    if (!current) {
+    if (!current?.playerToken) {
       return Promise.resolve({ ok: false, error: 'No hay sesión de sala activa.' });
     }
     return runBusy(() =>
@@ -279,9 +431,14 @@ export function useConvexRoomController() {
   }, [rematchMutation, runBusy]);
 
   const isLobbyStatus = room?.status === 'lobby';
+  const shouldSendHeartbeat =
+    session?.role !== 'screen' &&
+    Boolean(session?.code) &&
+    Boolean(session?.playerToken) &&
+    isLobbyStatus;
 
   useEffect(() => {
-    if (!session?.code || !session?.playerToken || !isLobbyStatus) return undefined;
+    if (!shouldSendHeartbeat) return undefined;
 
     const sendHeartbeat = () => {
       heartbeatMutation({
@@ -304,17 +461,22 @@ export function useConvexRoomController() {
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [session?.code, session?.playerToken, isLobbyStatus, heartbeatMutation]);
+  }, [shouldSendHeartbeat, session?.code, session?.playerToken, heartbeatMutation]);
 
   return {
     configured: true,
     session,
     room,
     initialJoinCode,
+    initialScreenMode: urlScreenMode,
+    isScreenMode: session?.role === 'screen',
+    isScreenHost: Boolean(session?.role === 'screen' && room?.isScreenHost),
     busy: pendingCount > 0,
     error,
     clearError,
     createRoom,
+    createScreenRoom,
+    watchRoomAsScreen,
     joinRoom,
     updateLobbyPlayer,
     updateRoomConfig,

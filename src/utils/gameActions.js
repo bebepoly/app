@@ -96,7 +96,9 @@ export function applyGameAction(state, action, actorPlayerId, options = {}) {
   if (!action || typeof action.type !== 'string') {
     return fail('Acción inválida.');
   }
-  if (!isActivePlayer(state, actorPlayerId)) {
+  const canFinishAsHost =
+    action.type === 'FINISH_GAME' && options.isHost === true && actorPlayerId == null;
+  if (!canFinishAsHost && !isActivePlayer(state, actorPlayerId)) {
     return fail('El jugador no pertenece o no está activo en la partida.');
   }
   if (state.phase !== 'playing') {

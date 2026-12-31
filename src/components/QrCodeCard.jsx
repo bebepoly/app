@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 
-export default function QrCodeCard({ url, roomCode, code, className = '' }) {
+export default function QrCodeCard({
+  url,
+  roomCode,
+  code,
+  size = 220,
+  imgClassName = 'w-44 h-44 sm:w-48 sm:h-48',
+  className = '',
+}) {
   const [dataUrl, setDataUrl] = useState('');
   const [hasError, setHasError] = useState(false);
 
@@ -21,7 +28,7 @@ export default function QrCodeCard({ url, roomCode, code, className = '' }) {
 
     setHasError(false);
     QRCode.toDataURL(url, {
-      width: 220,
+      width: size,
       margin: 2,
       color: {
         dark: '#0D110E',
@@ -44,7 +51,7 @@ export default function QrCodeCard({ url, roomCode, code, className = '' }) {
     return () => {
       cancelled = true;
     };
-  }, [url]);
+  }, [url, size]);
 
   return (
     <div
@@ -54,13 +61,13 @@ export default function QrCodeCard({ url, roomCode, code, className = '' }) {
         <img
           src={dataUrl}
           alt={altText}
-          width={220}
-          height={220}
-          className="w-44 h-44 sm:w-48 sm:h-48 block rounded-lg select-none"
+          width={size}
+          height={size}
+          className={`${imgClassName} block rounded-lg select-none`}
         />
       ) : (
         <div
-          className="w-44 h-44 sm:w-48 sm:h-48 rounded-lg flex items-center justify-center text-center px-3 text-xs font-semibold text-[#12100B]"
+          className={`${imgClassName} rounded-lg flex items-center justify-center text-center px-3 text-xs font-semibold text-[#12100B]`}
           role={hasError ? 'alert' : 'status'}
         >
           {hasError ? 'No se pudo generar el código QR.' : 'Generando QR...'}
