@@ -12,7 +12,13 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { BOARD_TILES, PLAYER_COLORS, UPGRADE_NAMES } from '../data/boardData';
-import { applyIntensity, formatDrink, formatTileDrink } from '../utils/drinkEngine';
+import {
+  formatDrink,
+  formatTileDrink,
+  getJailBailDrink,
+  getJailFailDrink,
+  getSalidaRewardTragos,
+} from '../utils/drinkEngine';
 import { calculateTileRent, getPlayerById } from '../utils/gameEngine';
 import {
   DieFaceIcon,
@@ -196,21 +202,28 @@ export default function DiceControlPanel({
   }, [gameState, previewTile, previewOwner, currentPlayer.id, effectiveRoll, drinkPreset]);
 
   const bailCostText = useMemo(() => {
-    const bailDrink = applyIntensity(
-      { tragos: 3, mediosVasos: 0, chupitos: 0 },
-      intensity,
-      { isRentOrCard: false }
-    );
-    return formatDrink(bailDrink, drinkPreset, { withEmoji: false });
+    return formatDrink(getJailBailDrink(intensity, drinkPreset), drinkPreset, {
+      withEmoji: false,
+    });
+  }, [intensity, drinkPreset]);
+
+  const jailFailText = useMemo(() => {
+    return formatDrink(getJailFailDrink(intensity, drinkPreset), drinkPreset, {
+      withEmoji: false,
+    });
   }, [intensity, drinkPreset]);
 
   const passGoText = useMemo(() => {
     return formatDrink(
-      { tragos: 3, mediosVasos: 0, chupitos: 0 },
+      {
+        tragos: getSalidaRewardTragos(false, intensity, drinkPreset),
+        mediosVasos: 0,
+        chupitos: 0,
+      },
       drinkPreset,
       { withEmoji: false }
     );
-  }, [drinkPreset]);
+  }, [intensity, drinkPreset]);
 
   const handleModeChange = (mode) => {
     if (mode === inputMode) return;
@@ -600,7 +613,7 @@ export default function DiceControlPanel({
               </h3>
               <p className="text-xs text-[#B5B1A4] mt-1 leading-relaxed">
                 No cobras alquileres mientras estés dentro. Sal antes de tirar o intenta sacar
-                dobles (al 3.er intento fallido sales bebiendo medio vaso).
+                dobles (al 3.er intento fallido sales bebiendo {jailFailText}).
               </p>
             </div>
           </div>
@@ -1053,7 +1066,7 @@ export default function DiceControlPanel({
                       <span className="text-[#2D8A56] font-semibold">
                         Tu propiedad
                         {previewTile.type === 'calle' && previewProp.level < 2
-                          ? ` · Mejora: ${formatTileDrink(previewTile.upgradeCost, intensity, drinkPreset, { isRentOrCard: false, withEmoji: false })}`
+                          ? ` · Mejora: ${formatTileDrink(previewTile.upgradeCost, intensity, drinkPreset, { context: 'upgrade', withEmoji: false })}`
                           : ''}
                       </span>
                     )}
@@ -1062,7 +1075,7 @@ export default function DiceControlPanel({
                       <span className="text-[#E5A93C] font-semibold">
                         Libre · Compra:{' '}
                         {formatTileDrink(previewTile.buyCost, intensity, drinkPreset, {
-                          isRentOrCard: false,
+                          context: 'buy',
                           withEmoji: false,
                         })}
                       </span>
@@ -1072,7 +1085,7 @@ export default function DiceControlPanel({
                       <span className="text-[#E05252] font-semibold">
                         Impuesto:{' '}
                         {formatTileDrink(previewTile.drinkPenalty, intensity, drinkPreset, {
-                          isRentOrCard: false,
+                          context: 'tax',
                           withEmoji: false,
                         })}
                       </span>

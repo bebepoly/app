@@ -361,4 +361,166 @@ describe('gameActions & Phase 2 engine extensions', () => {
     expect(finished.state.phase).toBe('finished');
     expect(finished.state.finishReason).toBe('manual');
   });
+
+  it('RESOLVE_RENT allows paymentMode challenge only in suave when rentChallenge exists', () => {
+    const [p1, p2] = makePlayers(2);
+
+    // suave: allowed when rentChallenge exists
+    let suave = createNewGame([p1, p2], 'suave');
+    suave = {
+      ...suave,
+      modalQueue: [
+        {
+          id: 'm_rent_suave',
+          kind: 'rent',
+          tileId: 1,
+          ownerId: p2.id,
+          drink: { tragos: 1, mediosVasos: 0, chupitos: 0 },
+          details: [],
+          rentChallenge: { id: 'RC1', title: 'Brindis', text: 'Haz un brindis', tier: 'suave' },
+        },
+      ],
+    };
+    const okRes = applyGameAction(
+      suave,
+      { type: 'RESOLVE_RENT', paymentMode: 'challenge' },
+      p1.id
+    );
+    expect(okRes.ok).toBe(true);
+    expect(okRes.state.players[0].estadisticas.retosCompletados).toBe(1);
+    expect(okRes.state.players[0].estadisticas.alcoholPts).toBe(0);
+
+    // normal: rejected
+    let normal = createNewGame([p1, p2], 'normal');
+    normal = {
+      ...normal,
+      modalQueue: [
+        {
+          id: 'm_rent_normal',
+          kind: 'rent',
+          tileId: 1,
+          ownerId: p2.id,
+          drink: { tragos: 1, mediosVasos: 0, chupitos: 0 },
+          details: [],
+          rentChallenge: null,
+        },
+      ],
+    };
+    expect(
+      applyGameAction(normal, { type: 'RESOLVE_RENT', paymentMode: 'challenge' }, p1.id).ok
+    ).toBe(false);
+
+    // hardcore: rejected
+    let hardcore = createNewGame([p1, p2], 'hardcore');
+    hardcore = {
+      ...hardcore,
+      modalQueue: [
+        {
+          id: 'm_rent_hardcore',
+          kind: 'rent',
+          tileId: 1,
+          ownerId: p2.id,
+          drink: { tragos: 2, mediosVasos: 0, chupitos: 0 },
+          details: [],
+          rentChallenge: null,
+        },
+      ],
+    };
+    expect(
+      applyGameAction(hardcore, { type: 'RESOLVE_RENT', paymentMode: 'challenge' }, p1.id).ok
+    ).toBe(false);
+  });
+
+  it('RESOLVE_CARD for PARTY_CHALLENGE accepts complete_challenge/drink_fallback and rejects invalid choice', () => {
+    const sr1 = getCardById('suerte', 'SR1');
+    const base = createNewGame(makePlayers(2), 'suave');
+    const p1 = base.players[0];
+    const withChallenge = {
+      ...base,
+      modalQueue: [{ id: 'm_sr1', kind: 'card', tileId: 7, deck: 'suerte', card: sr1, rollValue: 7 }],
+    };
+
+    const invalid = applyGameAction(
+      withChallenge,
+      { type: 'RESOLVE_CARD', payload: { choice: 'hack_choice' } },
+      p1.id
+    );
+    expect(invalid.ok).toBe(false);
+
+    const completed = applyGameAction(
+      withChallenge,
+      { type: 'RESOLVE_CARD', payload: { choice: 'complete_challenge' } },
+      p1.id
+    );
+    expect(completed.ok).toBe(true);
+    expect(completed.state.players[0].estadisticas.retosCompletados).toBe(1);
+    expect(completed.state.players[0].estadisticas.alcoholPts).toBe(0);
+
+    const fallback = applyGameAction(
+      withChallenge,
+      { type: 'RESOLVE_CARD', payload: { choice: 'drink_fallback' } },
+      p1.id
+    );
+    expect(fallback.ok).toBe(true);
+    expect(fallback.state.players[0].estadisticas.retosCompletados).toBe(0);
+    expect(fallback.state.players[0].estadisticas.tragos).toBe(2);
+  });
+
+  it('RESOLVE_DISTRIBUTE validates and applies S8 splitPairs in suave (clasico & cerveza)', () => {
+    const s8 = getCardById('suerte', 'S8');
+    for (const preset of ['clasico', 'cerveza']) {
+      const base = createNewGame(makePlayers(3), 'suave', { mode: 'rondas', maxRounds: 10 }, preset);
+      const [p1, p2] = base.players;
+      const withCard = {
+        ...base,
+        modalQueue: [{ id: 'm_s8', kind: 'card', tileId: 7, deck: 'suerte', card: s8, rollValue: 7 }],
+      };
+
+      const afterCard = applyGameAction(withCard, { type: 'RESOLVE_CARD', payload: {} }, p1.id);
+      expect(afterCard.ok).toBe(true);
+      expect(afterCard.state.modalQueue[0].amount).toBe(2);
+
+      const resolved = applyGameAction(
+        afterCard.state,
+        { type: 'RESOLVE_DISTRIBUTE', distribution: { [p1.id]: 1, [p2.id]: 1 } },
+        p1.id
+      );
+      expect(resolved.ok).toBe(true);
+      expect(resolved.state.players[0].estadisticas.tragos).toBe(1);
+      expect(resolved.state.players[1].estadisticas.tragos).toBe(1);
+    }
+  });
+
+  it('RESOLVE_DISTRIBUTE applies full unitDrink for S4 and C7 in hardcore + clasico', () => {
+    for (const [deck, cardId] of [
+      ['suerte', 'S4'],
+      ['comunidad', 'C7'],
+    ]) {
+      const card = getCardById(deck, cardId);
+      const base = createNewGame(makePlayers(2), 'hardcore', { mode: 'rondas', maxRounds: 10 }, 'clasico');
+      const [p1, p2] = base.players;
+      const withCard = {
+        ...base,
+        modalQueue: [{ id: `m_${cardId}`, kind: 'card', tileId: 2, deck, card, rollValue: 4 }],
+      };
+
+      const afterCard = applyGameAction(withCard, { type: 'RESOLVE_CARD', payload: {} }, p1.id);
+      expect(afterCard.ok).toBe(true);
+      expect(afterCard.state.modalQueue[0].unitDrink).toEqual({
+        tragos: 2,
+        mediosVasos: 1,
+        chupitos: 0,
+      });
+
+      const resolved = applyGameAction(
+        afterCard.state,
+        { type: 'RESOLVE_DISTRIBUTE', distribution: { [p2.id]: 1 } },
+        p1.id
+      );
+      expect(resolved.ok).toBe(true);
+      expect(resolved.state.players[1].estadisticas.tragos).toBe(2);
+      expect(resolved.state.players[1].estadisticas.mediosVasos).toBe(1);
+      expect(resolved.state.players[1].estadisticas.chupitos).toBe(0);
+    }
+  });
 });

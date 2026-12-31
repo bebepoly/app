@@ -1,4 +1,4 @@
-import { applyIntensity, formatDrink } from '../utils/drinkEngine.js';
+import { applyIntensity, formatDrink, scaleCardTragos } from '../utils/drinkEngine.js';
 
 export const CARDS_DATA = {
   suerte: [
@@ -112,6 +112,78 @@ export const CARDS_DATA = {
       effect: 'GET_JAIL_FREE_CARD',
       scalesWithIntensity: false,
     },
+    {
+      id: 'SR1',
+      deck: 'suerte',
+      title: 'Categorías al ritmo',
+      text: 'Elige un tema (marcas de cerveza, barrios, discotecas...) y dad una vuelta rápida sin repetir ni dudar 3 segundos.',
+      isChallenge: true,
+      category: 'Minijuego',
+      effect: 'PARTY_CHALLENGE',
+      scalesWithIntensity: false,
+      fallbackDrink: { tragos: 2, mediosVasos: 0, chupitos: 0 },
+      modes: ['suave', 'normal'],
+    },
+    {
+      id: 'SR2',
+      deck: 'suerte',
+      title: 'Mirada fija',
+      text: 'Duelo de aguantar la mirada sin reírte contra el jugador de tu derecha durante 20 segundos.',
+      isChallenge: true,
+      category: 'Duelo',
+      effect: 'PARTY_CHALLENGE',
+      scalesWithIntensity: false,
+      fallbackDrink: { tragos: 2, mediosVasos: 0, chupitos: 0 },
+      modes: ['suave', 'normal'],
+    },
+    {
+      id: 'SR3',
+      deck: 'suerte',
+      title: 'El DJ de la mesa',
+      text: 'Pon 15 segundos del último temazo que escuchaste. Si la mayoría no lo aprueba, te toca beber.',
+      isChallenge: true,
+      category: 'Votación',
+      effect: 'PARTY_CHALLENGE',
+      scalesWithIntensity: false,
+      fallbackDrink: { tragos: 2, mediosVasos: 0, chupitos: 0 },
+      modes: ['suave', 'normal'],
+    },
+    {
+      id: 'SR4',
+      deck: 'suerte',
+      title: 'Piropo improvisado',
+      text: 'Dedícale un brindis épico y un piropo sincero al jugador que tengas enfrente sin reírte.',
+      isChallenge: true,
+      category: 'Verdad o Reto',
+      effect: 'PARTY_CHALLENGE',
+      scalesWithIntensity: false,
+      fallbackDrink: { tragos: 2, mediosVasos: 0, chupitos: 0 },
+      modes: ['suave', 'normal'],
+    },
+    {
+      id: 'SR5',
+      deck: 'suerte',
+      title: 'Sin decir nombres',
+      text: 'Hasta tu próximo turno llama a los demás solo por apodos o color de ficha. Si fallas, bebes.',
+      isChallenge: true,
+      category: 'Regla Temporal',
+      effect: 'PARTY_CHALLENGE',
+      scalesWithIntensity: false,
+      fallbackDrink: { tragos: 1, mediosVasos: 0, chupitos: 0 },
+      modes: ['suave'],
+    },
+    {
+      id: 'SR6',
+      deck: 'suerte',
+      title: 'Completa la letra',
+      text: 'El jugador de tu izquierda dice un clásico de fiesta y tú cantas el estribillo durante 10 segundos.',
+      isChallenge: true,
+      category: 'Reto Musical',
+      effect: 'PARTY_CHALLENGE',
+      scalesWithIntensity: false,
+      fallbackDrink: { tragos: 2, mediosVasos: 0, chupitos: 0 },
+      modes: ['suave'],
+    },
   ],
   comunidad: [
     {
@@ -222,11 +294,242 @@ export const CARDS_DATA = {
       effect: 'CLAIM_RANDOM_FREE_PROPERTY',
       scalesWithIntensity: false,
     },
+    {
+      id: 'CR1',
+      deck: 'comunidad',
+      title: 'Yo nunca clásico',
+      text: 'Di un "Yo nunca..." de fiesta. Todo el que lo haya hecho levanta el vaso y cumple.',
+      isChallenge: true,
+      category: 'Yo Nunca',
+      effect: 'PARTY_CHALLENGE',
+      scalesWithIntensity: false,
+      fallbackDrink: { tragos: 2, mediosVasos: 0, chupitos: 0 },
+      modes: ['suave', 'normal'],
+    },
+    {
+      id: 'CR2',
+      deck: 'comunidad',
+      title: 'Señalad al más probable',
+      text: 'A la de 3 señalad a quién se lía antes esta noche o pierde el móvil. Si no señalas a tiempo, bebes.',
+      isChallenge: true,
+      category: 'Votación',
+      effect: 'PARTY_CHALLENGE',
+      scalesWithIntensity: false,
+      fallbackDrink: { tragos: 2, mediosVasos: 0, chupitos: 0 },
+      modes: ['suave', 'normal'],
+    },
+    {
+      id: 'CR3',
+      deck: 'comunidad',
+      title: 'Confesión en 10 segundos',
+      text: 'Cuenta sin rodeos cuál ha sido tu peor excusa para no salir (o el grupo te elige pregunta).',
+      isChallenge: true,
+      category: 'Verdad o Reto',
+      effect: 'PARTY_CHALLENGE',
+      scalesWithIntensity: false,
+      fallbackDrink: { tragos: 2, mediosVasos: 0, chupitos: 0 },
+      modes: ['suave', 'normal'],
+    },
+    {
+      id: 'CR4',
+      deck: 'comunidad',
+      title: 'Palabra prohibida',
+      text: 'Elige una palabra común ("sí", "copa", "tío"...). Si la dices antes de tu próximo turno, bebes.',
+      isChallenge: true,
+      category: 'Minijuego',
+      effect: 'PARTY_CHALLENGE',
+      scalesWithIntensity: false,
+      fallbackDrink: { tragos: 2, mediosVasos: 0, chupitos: 0 },
+      modes: ['suave', 'normal'],
+    },
+    {
+      id: 'CR5',
+      deck: 'comunidad',
+      title: 'Piedra, papel o tijera',
+      text: 'Reta al mejor de 1 a quien elijas de la mesa. Si pierdes, te toca el castigo.',
+      isChallenge: true,
+      category: 'Duelo',
+      effect: 'PARTY_CHALLENGE',
+      scalesWithIntensity: false,
+      fallbackDrink: { tragos: 2, mediosVasos: 0, chupitos: 0 },
+      modes: ['suave', 'normal'],
+    },
+    {
+      id: 'CR6',
+      deck: 'comunidad',
+      title: 'Tararea el temazo',
+      text: 'Tararea 15 segundos una canción conocida sin decir la letra. Si nadie la acierta, bebes.',
+      isChallenge: true,
+      category: 'Reto Musical',
+      effect: 'PARTY_CHALLENGE',
+      scalesWithIntensity: false,
+      fallbackDrink: { tragos: 2, mediosVasos: 0, chupitos: 0 },
+      modes: ['suave', 'normal'],
+    },
+    {
+      id: 'CR7',
+      deck: 'comunidad',
+      title: 'Mano cambiada',
+      text: 'Hasta tu próximo turno, cada vez que bebas tienes que hacerlo con la mano no dominante.',
+      isChallenge: true,
+      category: 'Regla Temporal',
+      effect: 'PARTY_CHALLENGE',
+      scalesWithIntensity: false,
+      fallbackDrink: { tragos: 1, mediosVasos: 0, chupitos: 0 },
+      modes: ['suave'],
+    },
+    {
+      id: 'CR8',
+      deck: 'comunidad',
+      title: 'Último mensaje',
+      text: 'Lee en voz alta el último mensaje apto para todos que enviaste hoy por WhatsApp y explica el contexto.',
+      isChallenge: true,
+      category: 'Confesión',
+      effect: 'PARTY_CHALLENGE',
+      scalesWithIntensity: false,
+      fallbackDrink: { tragos: 2, mediosVasos: 0, chupitos: 0 },
+      modes: ['suave'],
+    },
   ],
 };
 
+export const RENT_CHALLENGES = [
+  {
+    id: 'RC1',
+    title: 'Brindis de campeón',
+    text: 'Inventa un brindis épico de 5 segundos dedicado al dueño de la casilla.',
+    category: 'Verdad o Reto',
+    tier: 'suave',
+  },
+  {
+    id: 'RC2',
+    title: 'Imitación express',
+    text: 'Imita la frase típica o el gesto característico de alguien de la mesa durante 10 segundos.',
+    category: 'Minijuego',
+    tier: 'suave',
+  },
+  {
+    id: 'RC3',
+    title: 'Mano izquierda',
+    text: 'Comprométete a dar tu próximo sorbo con la mano no dominante y sin apoyar los codos.',
+    category: 'Regla Temporal',
+    tier: 'suave',
+  },
+  {
+    id: 'RC4',
+    title: 'Rima de taberna',
+    text: 'Saca una rima rápida de dos versos usando el nombre de esta calle.',
+    category: 'Reto Musical',
+    tier: 'suave',
+  },
+  {
+    id: 'RC5',
+    title: 'Recomendación relámpago',
+    text: 'Recomienda una peli, serie o temazo en 15 segundos y convence al dueño de la casilla.',
+    category: 'Confesión',
+    tier: 'suave',
+  },
+  {
+    id: 'RC6',
+    title: 'Pulso rápido',
+    text: 'Gánale una partida al mejor de 1 de piedra, papel o tijera al dueño de la propiedad.',
+    category: 'Duelo',
+    tier: 'suave',
+  },
+  {
+    id: 'RC7',
+    title: 'Top 3 de previa',
+    text: 'Di 3 cosas imprescindibles para tu previa ideal en menos de 10 segundos.',
+    category: 'Minijuego',
+    tier: 'suave',
+  },
+  {
+    id: 'RC8',
+    title: 'Votación express',
+    text: 'La mesa vota en 5 segundos si tu excusa para escaquearte de beber cuela. Necesitas mayoría.',
+    category: 'Votación',
+    tier: 'suave',
+  },
+  {
+    id: 'RC9',
+    title: 'Confesión sin filtro',
+    text: 'Cuenta tu anécdota más tierra trágame de fiesta en menos de 30 segundos.',
+    category: 'Confesión',
+    tier: 'picante',
+  },
+  {
+    id: 'RC10',
+    title: 'Verdad del dueño',
+    text: 'El dueño de la casilla te hace una pregunta atrevida (sin pasarse) y respondes con total sinceridad.',
+    category: 'Verdad o Reto',
+    tier: 'picante',
+  },
+  {
+    id: 'RC11',
+    title: 'Yo nunca con riesgo',
+    text: 'Lanza un "Yo nunca..." comprometido. Si nadie más lo ha hecho, te toca pagar el alquiler.',
+    category: 'Yo Nunca',
+    tier: 'picante',
+  },
+  {
+    id: 'RC12',
+    title: 'Foto de galería',
+    text: 'Enseña la 5.ª foto más reciente de tu galería (solo si es apta) y cuenta su historia.',
+    category: 'Verdad o Reto',
+    tier: 'picante',
+  },
+  {
+    id: 'RC13',
+    title: 'Imita al casero',
+    text: 'Representa durante 20 segundos cómo liga el dueño de la casilla cuando sale de noche.',
+    category: 'Minijuego',
+    tier: 'picante',
+  },
+  {
+    id: 'RC14',
+    title: 'Duelo de rimas',
+    text: 'Tira un freestyle de 15 segundos mencionando al dueño y a otro colega de la mesa.',
+    category: 'Reto Musical',
+    tier: 'picante',
+  },
+  {
+    id: 'RC15',
+    title: 'Ranking en voz alta',
+    text: 'Ordena a los que tienes a derecha e izquierda según quién aguanta más horas de after.',
+    category: 'Votación',
+    tier: 'picante',
+  },
+  {
+    id: 'RC16',
+    title: 'Desafío de aguante',
+    text: '20 segundos de mirada fija o 15 segundos de sentadillas: elige el dueño de la casilla.',
+    category: 'Duelo',
+    tier: 'picante',
+  },
+];
+
+export function getDeckCardsForMode(deckName, intensity = 'normal') {
+  const deck = CARDS_DATA[deckName] || [];
+  if (intensity === 'hardcore') {
+    return deck.filter((c) => !c.isChallenge);
+  }
+  if (intensity === 'suave') {
+    return deck.filter((c) => c.id !== 'C5');
+  }
+  return deck.filter((c) => !c.isChallenge || (Array.isArray(c.modes) && c.modes.includes('normal')));
+}
+
+export function getRentChallengeById(id) {
+  return RENT_CHALLENGES.find((challenge) => challenge.id === id) || null;
+}
+
+export function shuffleRentChallengeIds(tier = null) {
+  const pool = tier ? RENT_CHALLENGES.filter((c) => c.tier === tier) : RENT_CHALLENGES;
+  return shuffleIds(pool);
+}
+
 function fmtScaled(rawDrink, intensity, drinkPreset) {
-  const scaled = applyIntensity(rawDrink, intensity, { isRentOrCard: true });
+  const scaled = applyIntensity(rawDrink, intensity, { isRentOrCard: true, drinkPreset });
   return formatDrink(scaled, drinkPreset, { withEmoji: false });
 }
 
@@ -238,13 +541,36 @@ export function getCardEffectiveDetails(card, intensity = 'normal', drinkPreset 
     return { badgeText: '', effectiveSummary: '', scales: false };
   }
 
+  if (card.effect === 'PARTY_CHALLENGE') {
+    const fallbackDrink = applyIntensity(
+      card.fallbackDrink || { tragos: 2, mediosVasos: 0, chupitos: 0 },
+      intensity,
+      { isRentOrCard: true, drinkPreset }
+    );
+    const fallbackText = formatDrink(fallbackDrink, drinkPreset, { withEmoji: false });
+    return {
+      badgeText: '⚡ RETO DE PREVIA',
+      effectiveSummary: `Cumple el reto o bebe ${fallbackText}`,
+      scales: false,
+      isChallenge: true,
+      fallbackDrink,
+      fallbackText,
+    };
+  }
+
   const scales = Boolean(card.scalesWithIntensity);
   let badgeText = '';
   if (scales) {
     if (intensity === 'hardcore') {
-      badgeText = card.effect === 'MOVE_NEAREST_STATION' ? '🔥 x2 Hardcore (estación x4)' : '🔥 x2 Hardcore';
+      badgeText =
+        card.effect === 'MOVE_NEAREST_STATION' ? '🔥 Hardcore (alquiler reforzado)' : '🔥 Hardcore';
     } else if (intensity === 'suave') {
-      badgeText = card.effect === 'TARGET_CHUPITO_OR_PROPERTY' ? '🍃 Chupito → Medio vaso' : '🍃 Modo Suave';
+      badgeText =
+        card.effect === 'TARGET_CHUPITO_OR_PROPERTY'
+          ? drinkPreset === 'cerveza'
+            ? '🍃 Hidalgo → Medio vaso'
+            : '🍃 Modo Suave'
+          : '🍃 Modo Suave';
     }
   }
 
@@ -276,14 +602,24 @@ export function getCardEffectiveDetails(card, intensity = 'normal', drinkPreset 
       break;
     }
     case 'DISTRIBUTE_TRAGOS': {
-      const total = { tragos: card.amount || 3, mediosVasos: 0, chupitos: 0 };
+      const scaledAmt = scaleCardTragos(card.amount || 3, intensity, drinkPreset);
       if (card.splitPairs) {
-        const each = { tragos: (card.amount || 4) / 2, mediosVasos: 0, chupitos: 0 };
-        effectiveSummary = `Eliges a 2 jugadores: cada uno bebe ${fmtScaled(each, intensity, drinkPreset)}.`;
-      } else if (card.singleTarget) {
-        effectiveSummary = `Mandar ${fmtScaled(total, intensity, drinkPreset)} a un solo jugador.`;
+        const perTarget = Math.max(1, Math.floor(scaledAmt / 2));
+        const eachText = formatDrink(
+          { tragos: perTarget, mediosVasos: 0, chupitos: 0 },
+          drinkPreset,
+          { withEmoji: false }
+        );
+        effectiveSummary = `Eliges a 2 jugadores: cada uno bebe ${eachText}.`;
       } else {
-        effectiveSummary = `Repartes un total de ${fmtScaled(total, intensity, drinkPreset)} como quieras.`;
+        const totalText = formatDrink({ tragos: scaledAmt, mediosVasos: 0, chupitos: 0 }, drinkPreset, {
+          withEmoji: false,
+        });
+        if (card.singleTarget) {
+          effectiveSummary = `Mandar ${totalText} a un solo jugador.`;
+        } else {
+          effectiveSummary = `Repartes un total de ${totalText} como quieras.`;
+        }
       }
       break;
     }
@@ -304,7 +640,7 @@ export function getCardEffectiveDetails(card, intensity = 'normal', drinkPreset 
     case 'MOVE_NEAREST_STATION':
       effectiveSummary =
         intensity === 'hardcore'
-          ? 'Avanzas a la estación más cercana; si tiene dueño, bebes el doble del alquiler (x4 con Hardcore).'
+          ? 'Avanzas a la estación más cercana; si tiene dueño, bebes el doble del alquiler (reforzado por Hardcore).'
           : 'Avanzas a la estación más cercana; si tiene dueño, bebes el doble del alquiler.';
       break;
     case 'CHOICE_SKIP_OR_DRINK':
@@ -367,7 +703,7 @@ export function getCardEffectiveDetails(card, intensity = 'normal', drinkPreset 
       break;
     }
     case 'ADD_POT':
-      effectiveSummary = `Suma +${card.potAdd} tragos al bote del Parking Gratuito (no se duplica en Hardcore).`;
+      effectiveSummary = `Suma +${card.potAdd} tragos al bote del Parking Gratuito (no escala con la intensidad).`;
       break;
     default:
       effectiveSummary = card.text;

@@ -121,9 +121,9 @@ export const PLAYER_COLORS = [
 export const DRINK_PRESETS = {
   clasico: {
     id: 'clasico',
-    label: 'Clásico',
+    label: 'Copas / Clásico',
     emoji: '🍺',
-    description: 'Tragos, medios vasos y chupitos de toda la vida.',
+    description: 'Cubatas y copas: tragos ajustados (sin medios vasos en suave/normal)',
     units: {
       tragos: { singular: 'Trago', plural: 'Tragos', emoji: '🍺' },
       mediosVasos: { singular: 'Medio vaso', plural: 'Medios vasos', emoji: '🥤' },
@@ -134,7 +134,7 @@ export const DRINK_PRESETS = {
     id: 'cerveza',
     label: 'Cerveza',
     emoji: '🍻',
-    description: 'Pensado para jugar con latas o pintas: sorbos, medios vasos e hidalgos.',
+    description: 'Birras: sorbos, medios vasos completos e hidalgos',
     units: {
       tragos: { singular: 'Sorbo', plural: 'Sorbos', emoji: '🍺' },
       mediosVasos: { singular: 'Medio vaso', plural: 'Medios vasos', emoji: '🥤' },
@@ -148,21 +148,21 @@ export const INTENSITY_MODES = {
     id: 'suave',
     label: 'Suave',
     emoji: '🍃',
-    description: 'Convierte cada chupito en medio vaso; el resto de cantidades se mantiene igual.',
+    description: 'Previa de chill: menos alcohol, retos en cartas y alquileres pagables con reto',
     badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
   },
   normal: {
     id: 'normal',
     label: 'Normal',
     emoji: '🍺',
-    description: 'Reglas originales equilibradas tal y como figuran en casillas y cartas.',
+    description: 'Punto medio: pagos siempre con alcohol y retos intercalados en cartas',
     badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
   },
   hardcore: {
     id: 'hardcore',
     label: 'Hardcore',
     emoji: '🔥',
-    description: 'Duplica (x2) todos los alquileres y bebidas de las cartas. Compras, mejoras e impuestos no se duplican.',
+    description: 'Solo alcohol y sin piedad: cero retos, alquileres y cartas reforzados',
     badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
   },
 };

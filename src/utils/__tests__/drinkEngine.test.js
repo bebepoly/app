@@ -17,10 +17,15 @@ import {
   formatDrink,
   formatTileDrink,
   getDrinkAlcoholPoints,
+  getJailBailDrink,
+  getJailFailDrink,
+  getLoserPunishmentDrink,
+  getSalidaRewardTragos,
   hasDrink,
   isDrinkEmpty,
   multiplyDrink,
   parseDrinkString,
+  scaleCardTragos,
   toDrinkAmount,
 } from '../drinkEngine.js';
 
@@ -59,21 +64,40 @@ describe('drinkEngine', () => {
   it('applies intensity modes (suave, normal, hardcore) accurately', () => {
     const base = { tragos: 2, mediosVasos: 1, chupitos: 2 };
 
-    // Suave converts chupitos into mediosVasos
-    expect(applyIntensity(base, 'suave', { isRentOrCard: true })).toEqual({
-      tragos: 2,
-      mediosVasos: 3,
+    // Suave + clasico converts everything into tragos (capped at 5 for rents/cards)
+    expect(applyIntensity(base, 'suave', { isRentOrCard: true, drinkPreset: 'clasico' })).toEqual({
+      tragos: 5,
+      mediosVasos: 0,
       chupitos: 0,
     });
 
-    // Normal keeps exact amount
-    expect(applyIntensity(base, 'normal', { isRentOrCard: true })).toEqual(base);
+    // Suave + cerveza removes chupitos and caps mediosVasos at 1
+    expect(applyIntensity(base, 'suave', { isRentOrCard: true, drinkPreset: 'cerveza' })).toEqual({
+      tragos: 5,
+      mediosVasos: 1,
+      chupitos: 0,
+    });
 
-    // Hardcore doubles rents and cards, does not double non-rents
-    expect(applyIntensity(base, 'hardcore', { isRentOrCard: true })).toEqual({
-      tragos: 4,
-      mediosVasos: 2,
-      chupitos: 4,
+    // Normal + cerveza keeps exact base amount
+    expect(applyIntensity(base, 'normal', { isRentOrCard: true, drinkPreset: 'cerveza' })).toEqual(base);
+
+    // Normal + clasico converts mediosVasos to tragos on rents/cards when chupitos > 0
+    expect(applyIntensity(base, 'normal', { isRentOrCard: true, drinkPreset: 'clasico' })).toEqual({
+      tragos: 5,
+      mediosVasos: 0,
+      chupitos: 2,
+    });
+
+    // Hardcore reinforces rents/cards without overflowing to 2 mediosVasos + 2 chupitos
+    expect(applyIntensity(base, 'hardcore', { isRentOrCard: true, drinkPreset: 'clasico' })).toEqual({
+      tragos: 2,
+      mediosVasos: 0,
+      chupitos: 2,
+    });
+    expect(applyIntensity(base, 'hardcore', { isRentOrCard: true, drinkPreset: 'cerveza' })).toEqual({
+      tragos: 0,
+      mediosVasos: 0,
+      chupitos: 2,
     });
     expect(applyIntensity(base, 'hardcore', { isRentOrCard: false })).toEqual(base);
   });
@@ -104,13 +128,189 @@ describe('drinkEngine', () => {
     const tile39 = BOARD_TILES[39]; // rent[2] = { tragos: 0, mediosVasos: 1, chupitos: 1 }
     expect(
       formatTileDrink(tile39.rent[2], 'suave', 'cerveza', { isRentOrCard: true, withEmoji: false })
-    ).toBe('2 Medios vasos');
+    ).toBe('1 Medio vaso + 2 Sorbos');
+    expect(
+      formatTileDrink(tile39.rent[2], 'suave', 'clasico', { isRentOrCard: true, withEmoji: false })
+    ).toBe('5 Tragos');
     expect(
       formatTileDrink(tile39.rent[2], 'hardcore', 'clasico', {
         isRentOrCard: true,
         withEmoji: false,
       })
-    ).toBe('2 Chupitos + 2 Medios vasos');
+    ).toBe('2 Chupitos + 2 Tragos');
+    expect(
+      formatTileDrink(tile39.rent[2], 'hardcore', 'cerveza', {
+        isRentOrCard: true,
+        withEmoji: false,
+      })
+    ).toBe('2 Hidalgos');
+  });
+
+  it('satisfies invariants across all 6 (intensity × preset) combinations and all 40 BOARD_TILES', () => {
+    const intensities = ['suave', 'normal', 'hardcore'];
+    const presets = ['clasico', 'cerveza'];
+    const contexts = ['buy', 'upgrade', 'tax', 'jail', 'rent', 'card'];
+
+    const sampleAmounts = [
+      { tragos: 1, mediosVasos: 0, chupitos: 0 },
+      { tragos: 3, mediosVasos: 0, chupitos: 0 },
+      { tragos: 2, mediosVasos: 1, chupitos: 0 },
+      { tragos: 0, mediosVasos: 2, chupitos: 0 },
+      { tragos: 0, mediosVasos: 0, chupitos: 1 },
+      { tragos: 0, mediosVasos: 1, chupitos: 1 },
+      { tragos: 2, mediosVasos: 1, chupitos: 2 },
+    ];
+
+    // Check matrix of 6 combinations × 6 contexts
+    for (const intensity of intensities) {
+      for (const drinkPreset of presets) {
+        for (const context of contexts) {
+          for (const raw of sampleAmounts) {
+            const res = applyIntensity(raw, intensity, { drinkPreset, context });
+            expect(res.tragos).toBeGreaterThanOrEqual(0);
+            expect(res.mediosVasos).toBeGreaterThanOrEqual(0);
+            expect(res.chupitos).toBeGreaterThanOrEqual(0);
+
+            if (intensity === 'suave' && drinkPreset === 'clasico') {
+              expect(res.mediosVasos).toBe(0);
+              expect(res.chupitos).toBe(0);
+            }
+            if (intensity === 'suave' && drinkPreset === 'cerveza') {
+              expect(res.chupitos).toBe(0);
+            }
+            if (
+              intensity === 'normal' &&
+              drinkPreset === 'clasico' &&
+              (context === 'buy' || context === 'upgrade')
+            ) {
+              expect(res.mediosVasos).toBe(0);
+              expect(res.chupitos).toBe(0);
+            }
+            if (intensity === 'normal' && drinkPreset === 'cerveza') {
+              expect(res).toEqual(raw);
+            }
+            if (
+              intensity === 'hardcore' &&
+              (context === 'rent' || context === 'card')
+            ) {
+              expect(res.mediosVasos >= 2 && res.chupitos >= 2).toBe(false);
+            }
+          }
+        }
+      }
+    }
+
+    // Invariant sweep over all 40 BOARD_TILES
+    expect(BOARD_TILES).toHaveLength(40);
+    for (const tile of BOARD_TILES) {
+      const checks = [];
+      if (tile.buyCost) checks.push({ context: 'buy', raw: tile.buyCost });
+      if (tile.upgradeCost) checks.push({ context: 'upgrade', raw: tile.upgradeCost });
+      if (tile.drinkPenalty) checks.push({ context: 'tax', raw: tile.drinkPenalty });
+      if (Array.isArray(tile.rent)) {
+        for (const r of tile.rent) {
+          checks.push({ context: 'rent', raw: r });
+        }
+      }
+
+      for (const { context, raw } of checks) {
+        // suave + clasico: no mediosVasos, no chupitos; buy between 1 and 3 tragos
+        const sc = applyIntensity(raw, 'suave', { drinkPreset: 'clasico', context });
+        expect(sc.mediosVasos).toBe(0);
+        expect(sc.chupitos).toBe(0);
+        if (context === 'buy') {
+          expect(sc.tragos).toBeGreaterThanOrEqual(1);
+          expect(sc.tragos).toBeLessThanOrEqual(3);
+        }
+
+        // suave + cerveza: no chupitos (hidalgos)
+        const sb = applyIntensity(raw, 'suave', { drinkPreset: 'cerveza', context });
+        expect(sb.chupitos).toBe(0);
+
+        // normal + clasico
+        const nc = applyIntensity(raw, 'normal', { drinkPreset: 'clasico', context });
+        if (context === 'buy' || context === 'upgrade') {
+          expect(nc.mediosVasos).toBe(0);
+          expect(nc.chupitos).toBe(0);
+        }
+        if (context === 'rent') {
+          expect(nc.mediosVasos).toBe(0);
+          const rawNormalized = toDrinkAmount(raw);
+          if (rawNormalized.chupitos === 0) {
+            expect(nc.chupitos).toBe(0);
+          } else {
+            expect(nc.chupitos).toBe(rawNormalized.chupitos);
+          }
+        }
+        if (context === 'tax') {
+          expect(nc.mediosVasos).toBe(0);
+          expect(nc.chupitos).toBe(toDrinkAmount(raw).chupitos);
+        }
+
+        // normal + cerveza preserves base values exactly
+        const nb = applyIntensity(raw, 'normal', { drinkPreset: 'cerveza', context });
+        expect(nb).toEqual(toDrinkAmount(raw));
+
+        // hardcore (clasico & cerveza): rents never overflow to 2 medios vasos + 2 chupitos
+        if (context === 'rent') {
+          const hc = applyIntensity(raw, 'hardcore', { drinkPreset: 'clasico', context });
+          const hb = applyIntensity(raw, 'hardcore', { drinkPreset: 'cerveza', context });
+          expect(hc.mediosVasos >= 2 && hc.chupitos >= 2).toBe(false);
+          expect(hb.mediosVasos >= 2 && hb.chupitos >= 2).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('scales jail, salida, loser punishment and card tragos helpers accurately', () => {
+    // getJailBailDrink
+    expect(getJailBailDrink('suave', 'clasico')).toEqual({ tragos: 2, mediosVasos: 0, chupitos: 0 });
+    expect(getJailBailDrink('normal', 'clasico')).toEqual({ tragos: 3, mediosVasos: 0, chupitos: 0 });
+    expect(getJailBailDrink('hardcore', 'cerveza')).toEqual({ tragos: 4, mediosVasos: 0, chupitos: 0 });
+
+    // getJailFailDrink
+    expect(getJailFailDrink('suave', 'clasico')).toEqual({ tragos: 2, mediosVasos: 0, chupitos: 0 });
+    expect(getJailFailDrink('suave', 'cerveza')).toEqual({ tragos: 3, mediosVasos: 0, chupitos: 0 });
+    expect(getJailFailDrink('normal', 'clasico')).toEqual({ tragos: 3, mediosVasos: 0, chupitos: 0 });
+    expect(getJailFailDrink('normal', 'cerveza')).toEqual({ tragos: 0, mediosVasos: 1, chupitos: 0 });
+    expect(getJailFailDrink('hardcore', 'cerveza')).toEqual({ tragos: 0, mediosVasos: 1, chupitos: 0 });
+
+    // getSalidaRewardTragos
+    expect(getSalidaRewardTragos(false, 'suave')).toBe(2);
+    expect(getSalidaRewardTragos(true, 'suave')).toBe(3);
+    expect(getSalidaRewardTragos(false, 'normal')).toBe(3);
+    expect(getSalidaRewardTragos(true, 'normal')).toBe(4);
+    expect(getSalidaRewardTragos(false, 'hardcore')).toBe(4);
+    expect(getSalidaRewardTragos(true, 'hardcore')).toBe(5);
+
+    // getLoserPunishmentDrink
+    expect(getLoserPunishmentDrink('suave', 'clasico')).toEqual({
+      tragos: 3,
+      mediosVasos: 0,
+      chupitos: 0,
+    });
+    expect(getLoserPunishmentDrink('suave', 'cerveza')).toEqual({
+      tragos: 0,
+      mediosVasos: 1,
+      chupitos: 0,
+    });
+    expect(getLoserPunishmentDrink('normal', 'clasico')).toEqual({
+      tragos: 0,
+      mediosVasos: 0,
+      chupitos: 1,
+    });
+    expect(getLoserPunishmentDrink('hardcore', 'cerveza')).toEqual({
+      tragos: 0,
+      mediosVasos: 0,
+      chupitos: 2,
+    });
+
+    // scaleCardTragos
+    expect(scaleCardTragos(5, 'suave', 'clasico')).toBe(3);
+    expect(scaleCardTragos(5, 'suave', 'cerveza')).toBe(4);
+    expect(scaleCardTragos(5, 'normal', 'clasico')).toBe(5);
+    expect(scaleCardTragos(5, 'hardcore', 'clasico')).toBe(8);
+    expect(scaleCardTragos(5, 'hardcore', 'cerveza')).toBe(8);
   });
 });
 
@@ -152,14 +352,32 @@ describe('boardData & cardsData integrity', () => {
 
     const c1Hardcore = getCardEffectiveDetails(c1, 'hardcore', 'cerveza');
     expect(c1Hardcore.scales).toBe(true);
-    expect(c1Hardcore.badgeText).toContain('x2');
-    expect(c1Hardcore.effectiveSummary).toContain('10 Sorbos');
+    expect(c1Hardcore.badgeText).toBe('🔥 Hardcore');
+    expect(c1Hardcore.effectiveSummary).toContain('8 Sorbos');
 
-    const c5Suave = getCardEffectiveDetails(c5, 'suave', 'clasico');
-    expect(c5Suave.effectiveSummary).toContain('1 Medio vaso');
+    const c5SuaveCerveza = getCardEffectiveDetails(c5, 'suave', 'cerveza');
+    expect(c5SuaveCerveza.effectiveSummary).toContain('1 Medio vaso');
+    expect(c5SuaveCerveza.badgeText).toContain('Hidalgo');
+
+    const c5SuaveClasico = getCardEffectiveDetails(c5, 'suave', 'clasico');
+    expect(c5SuaveClasico.effectiveSummary).toContain('4 Tragos');
+
+    const sr1 = getCardById('suerte', 'SR1');
+    const sr1Details = getCardEffectiveDetails(sr1, 'suave', 'clasico');
+    expect(sr1Details.isChallenge).toBe(true);
+    expect(sr1Details.scales).toBe(false);
+    expect(sr1Details.badgeText).toContain('RETO DE PREVIA');
+    expect(sr1Details.fallbackDrink).toEqual({ tragos: 2, mediosVasos: 0, chupitos: 0 });
+    expect(sr1Details.effectiveSummary).toContain('2 Tragos');
+
+    const sr1Hardcore = getCardEffectiveDetails(sr1, 'hardcore', 'cerveza');
+    expect(sr1Hardcore.fallbackDrink).toEqual({ tragos: 3, mediosVasos: 0, chupitos: 0 });
+    expect(sr1Hardcore.effectiveSummary).toContain('3 Sorbos');
 
     expect(c4.text).toContain('hasta tu próximo turno');
-    expect(CARDS_DATA.suerte).toHaveLength(12);
-    expect(CARDS_DATA.comunidad).toHaveLength(12);
+    expect(CARDS_DATA.suerte.filter((c) => !c.isChallenge)).toHaveLength(12);
+    expect(CARDS_DATA.comunidad.filter((c) => !c.isChallenge)).toHaveLength(12);
+    expect(CARDS_DATA.suerte.filter((c) => c.isChallenge)).toHaveLength(6);
+    expect(CARDS_DATA.comunidad.filter((c) => c.isChallenge)).toHaveLength(8);
   });
 });

@@ -34,13 +34,14 @@ export function getPlayerAlcoholPoints(player) {
 
 /**
  * Interacción total ("El Tibio"):
- * propiedades.length + totalMejoras + totalAlcoholBebidoPts + tragosRepartidos
+ * propiedades.length + totalMejoras + totalAlcoholBebidoPts + tragosRepartidos + retosCompletados * 2
  */
 export function getPlayerTotalInteraction(player, propertyStates) {
   return (
     getPatrimonialScore(player, propertyStates) +
     getPlayerAlcoholPoints(player) +
-    (player.estadisticas?.tragosRepartidos || 0)
+    (player.estadisticas?.tragosRepartidos || 0) +
+    (player.estadisticas?.retosCompletados || 0) * 2
   );
 }
 
@@ -50,6 +51,7 @@ export function computeFinalPodium(state) {
     const patrimonialScore = getPatrimonialScore(player, state.propertyStates);
     const alcoholPts = getPlayerAlcoholPoints(player);
     const tragosRepartidos = player.estadisticas?.tragosRepartidos || 0;
+    const retosCompletados = player.estadisticas?.retosCompletados || 0;
     const totalInteraction = getPlayerTotalInteraction(player, state.propertyStates);
     const isAbandoned = Boolean(state.abandonedPlayerId && player.id === state.abandonedPlayerId);
 
@@ -62,6 +64,7 @@ export function computeFinalPodium(state) {
       patrimonialScore,
       alcoholPts,
       tragosRepartidos,
+      retosCompletados,
       totalInteraction,
       isAbandoned,
     };
